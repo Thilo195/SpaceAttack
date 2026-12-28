@@ -40,6 +40,8 @@ namespace VoxelStarship.EditorMode
         public float TotalShieldPool;
         public float TotalAmmoPool;
         public float TotalFuelPool;
+        public float TotalCargoPool;
+        public int ActiveCargoBayCount;
         public ResourceCost TotalCost;
         public float EstimatedBuildTimeSeconds;
         public string EstimatedShipClass = "Corvette";
@@ -55,10 +57,13 @@ namespace VoxelStarship.EditorMode
         public bool HasCockpit;
         public readonly HashSet<PlacedBlockInstance> DisconnectedBlocks = new();
         public readonly List<ThrusterExhaustIssue> BlockedThrusters = new();
+        public readonly List<ThrusterExhaustIssue> BlockedCargoBays = new();
         public readonly HashSet<PlacedBlockInstance> EnclosedHeatBlocks = new();
         public readonly HashSet<PlacedBlockInstance> UnpoweredBlocks = new();
         public readonly HashSet<PlacedBlockInstance> UnfedAmmoWeapons = new();
         public readonly HashSet<PlacedBlockInstance> UnfedReactors = new();
+        public readonly HashSet<PlacedBlockInstance> UnlinkedCargoHolds = new();
+        public readonly HashSet<PlacedBlockInstance> UnfedCargoBays = new();
         public readonly HashSet<PlacedBlockInstance> UnconnectedEnhancers = new();
         public readonly Dictionary<PlacedBlockInstance, int> BlockToIndex = new();
 
@@ -76,6 +81,7 @@ namespace VoxelStarship.EditorMode
         [Header("Validation Rules")]
         [SerializeField] private int thrusterClearanceCells = 6;
         [SerializeField] private int thrusterSevereBlockDistance = 2;
+        [SerializeField] private int cargoBayClearanceCells = 4;
         [SerializeField] private float enclosedHeatPenaltyMultiplier = 0.75f;
 
         [Header("Highlight Colors")]
@@ -136,9 +142,12 @@ namespace VoxelStarship.EditorMode
             // 1. Connectivity BFS from Cockpit(s)
             RunConnectivityBFS(blocks, report);
 
-            // 2. Thruster Exhaust Checks
+            // 2. Thruster Exhaust Checks & Exterior Cargo Bay Door Clearance Checks
             var blockedThrusterLookup = new Dictionary<PlacedBlockInstance, float>();
             RunThrusterExhaustChecks(blocks, report, blockedThrusterLookup);
+
+            var blockedCargoBaySet = new HashSet<PlacedBlockInstance>();
+            RunCargoBayClearanceChecks(blocks, report, blockedCargoBaySet);
 
             // 3. Enclosed Heat Block Checks
             RunHeatEnclosureChecks(blocks, report);
@@ -223,6 +232,34 @@ namespace VoxelStarship.EditorMode
                     report.UnfedReactors.Add(blocks[unfedReactorIdx]);
             }
 
+            foreach (int unfedBayIdx in report.WeaponLogistics.UnfedCargoBayIndices)
+            {
+                if (unfedBayIdx >= 0 && unfedBayIdx < blocks.Count)
+                    report.UnfedCargoBays.Add(blocks[unfedBayIdx]);
+            }
+
+            // Determine which Cargo Clusters are backed by at least one powered AND unobstructed Exterior Cargo Bay
+            var activeCargoClusterIds = new HashSet<int>();
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                PlacedBlockInstance b = blocks[i];
+                if (!b.Definition.IsCargoBay) continue;
+                bool bayActive = !blockedCargoBaySet.Contains(b) && report.PowerNetwork.GetBlockEfficiency(i) > 0.01f;
+                if (bayActive)
+                {
+                    report.ActiveCargoBayCount++;
+                    if (report.WeaponLogistics.CargoBayToAllClusters.TryGetValue(i, out List<AmmoClusterInfo> cargoClusters))
+                    {
+                        for (int ci = 0; ci < cargoClusters.Count; ci++)
+                            activeCargoClusterIds.Add(cargoClusters[ci].ClusterId);
+                    }
+                    else if (report.WeaponLogistics.CargoBayToCluster.TryGetValue(i, out AmmoClusterInfo cargoCluster))
+                    {
+                        activeCargoClusterIds.Add(cargoCluster.ClusterId);
+                    }
+                }
+            }
+
             foreach (int unconIdx in report.WeaponLogistics.UnconnectedEnhancerIndices)
             {
                 if (unconIdx >= 0 && unconIdx < blocks.Count)
@@ -265,10 +302,25 @@ namespace VoxelStarship.EditorMode
                 }
                 if (d.AmmoCapacity > 0.01f)
                 {
-                    if (WeaponLogisticsSolver.ResolveDepotOrConveyorKind(d) == AmmoKind.Fuel)
+                    AmmoKind storageKind = WeaponLogisticsSolver.ResolveDepotOrConveyorKind(d);
+                    if (storageKind == AmmoKind.Fuel)
+                    {
                         report.TotalFuelPool += d.AmmoCapacity;
+                    }
+                    else if (storageKind == AmmoKind.Cargo)
+                    {
+                        bool hasActiveBay = report.WeaponLogistics != null
+                                            && report.WeaponLogistics.DepotToAmmoCluster.TryGetValue(i, out AmmoClusterInfo cargoCl)
+                                            && activeCargoClusterIds.Contains(cargoCl.ClusterId);
+                        if (hasActiveBay)
+                            report.TotalCargoPool += d.AmmoCapacity;
+                        else
+                            report.UnlinkedCargoHolds.Add(b);
+                    }
                     else
+                    {
                         report.TotalAmmoPool += d.AmmoCapacity;
+                    }
                 }
                 report.TotalCost += d.Cost;
                 report.EstimatedBuildTimeSeconds += d.BuildTimeSeconds;
@@ -377,6 +429,15 @@ namespace VoxelStarship.EditorMode
             if (report.UnfedReactors.Count > 0)
                 report.Warnings.Add($"{report.UnfedReactors.Count} reactor(s) lack fuel feed! Link to Fusion Fuel Tank via Fuel Pipe.");
 
+            if (report.BlockedCargoBays.Count > 0)
+                report.Warnings.Add($"{report.BlockedCargoBays.Count} exterior Cargo Bay(s) have obstructed +Z doors! Keep {cargoBayClearanceCells} cells clear in front.");
+
+            if (report.UnlinkedCargoHolds.Count > 0)
+                report.Warnings.Add($"{report.UnlinkedCargoHolds.Count} Cargo Hold(s) lack an active Exterior Cargo Bay link (0 usable cargo)! Connect via Cargo Conveyor.");
+
+            if (report.UnfedCargoBays.Count > 0)
+                report.Warnings.Add($"{report.UnfedCargoBays.Count} Exterior Cargo Bay(s) have no Cargo Hold connected! Link holds via Cargo Conveyor.");
+
             if (report.UnconnectedEnhancers.Count > 0)
                 report.Warnings.Add($"{report.UnconnectedEnhancers.Count} enhancer/hub block(s) unconnected — link to matching Weapon/Shield/Thruster.");
 
@@ -407,10 +468,13 @@ namespace VoxelStarship.EditorMode
                     b.SetHighlightOverride(disconnectedHighlight);
                 }
                 else if (blockedThrusterLookup.ContainsKey(b)
+                         || blockedCargoBaySet.Contains(b)
                          || report.EnclosedHeatBlocks.Contains(b)
                          || report.UnpoweredBlocks.Contains(b)
                          || report.UnfedAmmoWeapons.Contains(b)
                          || report.UnfedReactors.Contains(b)
+                         || report.UnlinkedCargoHolds.Contains(b)
+                         || report.UnfedCargoBays.Contains(b)
                          || report.UnconnectedEnhancers.Contains(b))
                 {
                     b.SetHighlightOverride(warningHighlight);
@@ -533,6 +597,65 @@ namespace VoxelStarship.EditorMode
                         BlockedWorld = GridMath.GridToWorld(hitTargetCell, shipGrid.GridScale),
                         BlockingDistanceCells = closestHitDist,
                         OutputMultiplier = outputMult
+                    });
+                }
+            }
+        }
+
+        private void RunCargoBayClearanceChecks(
+            IReadOnlyList<PlacedBlockInstance> blocks,
+            ShipStatsReport report,
+            HashSet<PlacedBlockInstance> blockedOut)
+        {
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                PlacedBlockInstance b = blocks[i];
+                if (!b.Definition.IsCargoBay && !b.Definition.RequiresClearFront)
+                    continue;
+
+                Vector3 doorVec = b.Data.Rotation.ToQuaternion() * Vector3.forward;
+                Vector3Int doorDir = new Vector3Int(
+                    Mathf.RoundToInt(doorVec.x),
+                    Mathf.RoundToInt(doorVec.y),
+                    Mathf.RoundToInt(doorVec.z)
+                );
+                if (doorDir == Vector3Int.zero) continue;
+
+                int closestHitDist = int.MaxValue;
+                Vector3Int hitOriginCell = b.Data.Position;
+                Vector3Int hitTargetCell = b.Data.Position;
+
+                foreach (Vector3Int cell in b.OccupiedCells)
+                {
+                    if (shipGrid.TryGetBlockAt(cell + doorDir, out PlacedBlockInstance immediate) && immediate == b)
+                        continue;
+
+                    for (int step = 1; step <= cargoBayClearanceCells; step++)
+                    {
+                        Vector3Int probe = cell + doorDir * step;
+                        if (shipGrid.TryGetBlockAt(probe, out PlacedBlockInstance obstacle) && obstacle != b)
+                        {
+                            if (step < closestHitDist)
+                            {
+                                closestHitDist = step;
+                                hitOriginCell = cell;
+                                hitTargetCell = probe;
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                if (closestHitDist <= cargoBayClearanceCells)
+                {
+                    blockedOut.Add(b);
+                    report.BlockedCargoBays.Add(new ThrusterExhaustIssue
+                    {
+                        Thruster = b,
+                        StartWorld = GridMath.GridToWorld(hitOriginCell, shipGrid.GridScale),
+                        BlockedWorld = GridMath.GridToWorld(hitTargetCell, shipGrid.GridScale),
+                        BlockingDistanceCells = closestHitDist,
+                        OutputMultiplier = 0f
                     });
                 }
             }

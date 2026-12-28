@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 23bba08d50b95f04c884d8cb1cd29b90, type: 3}
+  m_Name: tri_inv_corner_7x1x14
+  m_EditorClassIdentifier: Assembly-CSharp::VoxelStarship.Core.BlockDefinitionSO
+  BlockId: tri_inv_corner_7x1x14
+  DisplayName: SD Inner Corner 7x1x14
+  Category: 1
+  Icon: {fileID: 0}
+  Dimensions: {x: 7, y: 1, z: 14}
+  SlopeShape: 3
+  EditorPrefab: {fileID: 0}
+  StaticMesh: {fileID: 0}
+  Material: {fileID: 2100000, guid: 33deaa3314f9cad4ab5ff5503dd1de76, type: 2}
+  RuntimePrefab: {fileID: 0}
+  BakeIntoStaticHull: 1
+  MirroredVariant: {fileID: 0}
+  Mass: 1078
+  MaxHealth: 29400
+  ArmorValue: 60
+  RicochetAngleBonus: 44
+  ShieldCapacity: 0
+  PowerGeneration: 0
+  PowerConsumption: 0
+  BuiltInPowerTransferCapacity: 0
+  SupportsEmbeddedCable: 1
+  HeatGeneration: 0
+  HeatDissipation: 0
+  ThrustForce: 0
+  ThrusterRampUpSeconds: 0.65
+  GyroTorque: 0
+  AmmoCapacity: 0
+  AmmoType: 0
+  IsAmmoConveyor: 0
+  CommandPointGeneration: 0
+  CommandPointCost: 0
+  IsMultistructureHub: 0
+  UpgradeTarget: 0
+  UpgradeStat: 0
+  ShieldUpgradeStat: 0
+  ThrusterUpgradeStat: 0
+  ReactorUpgradeStat: 0
+  UpgradeBonusValue: 0
+  UpgradeMaxFlatGain: 0
+  UpgradeShotPowerMultiplier: 0
+  WeaponDefinition: {fileID: 0}
+  HasGunBase: 0
+  Cost:
+    Steel: 310
+    Copper: 0
+    Titanium: 0
+    Uranium: 0
+  BuildTimeSeconds: 2.5
+  RequiresClearBack: 0
+  RequiresClearTop: 0
+  IsVolatile: 0

@@ -254,7 +254,34 @@ namespace VoxelStarship.Compiler
             float powerConsume = powerNet.ConnectedPowerDemand;
             float totalAmmo = 0f;
             float totalFuel = 0f;
+            float totalCargo = 0f;
+            int activeCargoBayCount = 0;
             float totalGyroTorque = 0f;
+
+            // Identify Cargo Clusters backed by at least one powered & unobstructed Exterior Cargo Bay (+Z clear)
+            var activeCargoClusterIds = new HashSet<int>();
+            var activeCargoBayIndices = new HashSet<int>();
+            for (int i = 0; i < resolvedBlocks.Count; i++)
+            {
+                var (def, data, cells) = resolvedBlocks[i];
+                if (!def.IsCargoBay) continue;
+                bool bayActive = powerNet.GetBlockEfficiency(i) > 0.01f
+                                 && IsCargoBayFrontClear(i, data, cells, occupancyMap, 4);
+                if (bayActive)
+                {
+                    activeCargoBayCount++;
+                    activeCargoBayIndices.Add(i);
+                    if (logistics.CargoBayToAllClusters.TryGetValue(i, out List<AmmoClusterInfo> cClusters))
+                    {
+                        for (int ci = 0; ci < cClusters.Count; ci++)
+                            activeCargoClusterIds.Add(cClusters[ci].ClusterId);
+                    }
+                    else if (logistics.CargoBayToCluster.TryGetValue(i, out AmmoClusterInfo cCluster))
+                    {
+                        activeCargoClusterIds.Add(cCluster.ClusterId);
+                    }
+                }
+            }
 
             Bounds overallBounds = new Bounds(Vector3.zero, Vector3.zero);
             bool boundsInitialized = false;
@@ -300,12 +327,30 @@ namespace VoxelStarship.Compiler
                     shieldResistWeightedSum += blockShield * Mathf.Clamp(sMods.DamageResistance, 0f, 0.55f);
                     shieldRebootWeightedSum += blockShield * (0.25f * Mathf.Clamp(sMods.RebootThresholdMult, 0.40f, 1f));
                 }
+                float blockAmmoContrib = 0f;
+                float blockCargoContrib = 0f;
                 if (def.AmmoCapacity > 0.01f)
                 {
-                    if (WeaponLogisticsSolver.ResolveDepotOrConveyorKind(def) == AmmoKind.Fuel)
+                    AmmoKind storageKind = WeaponLogisticsSolver.ResolveDepotOrConveyorKind(def);
+                    if (storageKind == AmmoKind.Fuel)
+                    {
                         totalFuel += def.AmmoCapacity;
+                        blockAmmoContrib = def.AmmoCapacity;
+                    }
+                    else if (storageKind == AmmoKind.Cargo)
+                    {
+                        if (logistics.DepotToAmmoCluster.TryGetValue(i, out AmmoClusterInfo cargoCl)
+                            && activeCargoClusterIds.Contains(cargoCl.ClusterId))
+                        {
+                            totalCargo += def.AmmoCapacity;
+                            blockCargoContrib = def.AmmoCapacity;
+                        }
+                    }
                     else
+                    {
                         totalAmmo += def.AmmoCapacity;
+                        blockAmmoContrib = def.AmmoCapacity;
+                    }
                 }
 
                 if (def.Category == BlockCategory.Hull || def.Category == BlockCategory.Slope)
@@ -410,6 +455,17 @@ namespace VoxelStarship.Compiler
                         ProceduralBlockMesh.BuildReactorGlowVisual(glowHost.transform, def.Dimensions);
                         spawnedReactorGlow = glowHost;
                     }
+                    else if (ProceduralBlockMesh.IsExteriorCargoBay(def))
+                    {
+                        var fieldHost = new GameObject($"CargoBayField_{def.BlockId}_{i}");
+                        fieldHost.transform.SetParent(dynamicContainer, false);
+                        Vector3 localOrigin = forwardAlign * (GridMath.GridToWorld(data.Position, gridScale) - comOffset);
+                        fieldHost.transform.localPosition = localOrigin;
+                        fieldHost.transform.localRotation = forwardAlign * data.Rotation.ToQuaternion();
+                        fieldHost.transform.localScale = Vector3.one * gridScale;
+                        ProceduralBlockMesh.BuildCargoBayForcefieldVisual(fieldHost.transform, def.Dimensions);
+                        spawnedReactorGlow = fieldHost;
+                    }
                 }
 
                 RuntimeAmmoPool depotPool = null;
@@ -440,7 +496,9 @@ namespace VoxelStarship.Compiler
                     ThrustContribution = blockThrustContrib,
                     GyroTorqueContribution = blockGyroContrib,
                     PowerGenContribution = powerNodes[i].EffectivePowerGeneration,
-                    AmmoCapacityContribution = def.AmmoCapacity,
+                    AmmoCapacityContribution = blockAmmoContrib,
+                    CargoCapacityContribution = blockCargoContrib,
+                    IsActiveCargoBay = activeCargoBayIndices.Contains(i),
                     LinkedAmmoPool = depotPool,
                     LinkedFuelPool = reactorFuelPool,
                     LinkedTurret = spawnedTurret,
@@ -449,8 +507,9 @@ namespace VoxelStarship.Compiler
                     VolatileBlastRadiusMult = rModsBlock.BlastRadiusMultiplier
                 });
 
-                // Stage 3 volatile tracking
-                if (def.IsVolatile || def.Category == BlockCategory.Reactor || def.Category == BlockCategory.AmmoDepot)
+                // Stage 3 volatile tracking (Cargo Holds are explicitly non-volatile!)
+                bool isCargoStorage = WeaponLogisticsSolver.ResolveDepotOrConveyorKind(def) == AmmoKind.Cargo;
+                if (!isCargoStorage && (def.IsVolatile || def.Category == BlockCategory.Reactor || def.Category == BlockCategory.AmmoDepot))
                 {
                     volatileNodes.Add(new VolatileBlockNode
                     {
@@ -570,6 +629,9 @@ namespace VoxelStarship.Compiler
             stats.MaxAmmo = totalAmmo;
             stats.MaxFuel = totalFuel;
             stats.CurrentFuel = totalFuel;
+            stats.MaxCargo = totalCargo;
+            stats.CurrentCargo = totalCargo;
+            stats.ActiveCargoBayCount = activeCargoBayCount;
             stats.BoundingRadius = Mathf.Max(1.5f, compiled.LocalBounds.extents.magnitude);
 
             // Guarantee a ship's fire-control SensorRange always exceeds its longest (including upgraded) weapon range
@@ -763,6 +825,35 @@ namespace VoxelStarship.Compiler
             if (closestHit <= thrusterSevereBlockDistance) return 0f;
             if (closestHit <= thrusterClearanceCells) return 0.5f;
             return 1f;
+        }
+
+        private static bool IsCargoBayFrontClear(
+            int selfIdx,
+            PlacedBlockData data,
+            Vector3Int[] cells,
+            Dictionary<Vector3Int, int> occupancyMap,
+            int clearanceCells)
+        {
+            Vector3 doorVec = data.Rotation.ToQuaternion() * Vector3.forward;
+            Vector3Int doorDir = new Vector3Int(
+                Mathf.RoundToInt(doorVec.x),
+                Mathf.RoundToInt(doorVec.y),
+                Mathf.RoundToInt(doorVec.z)
+            );
+            if (doorDir == Vector3Int.zero) return true;
+
+            for (int c = 0; c < cells.Length; c++)
+            {
+                if (occupancyMap.TryGetValue(cells[c] + doorDir, out int immediate) && immediate == selfIdx)
+                    continue;
+
+                for (int step = 1; step <= clearanceCells; step++)
+                {
+                    if (occupancyMap.TryGetValue(cells[c] + doorDir * step, out int hitIdx) && hitIdx != selfIdx)
+                        return false;
+                }
+            }
+            return true;
         }
 
         private static bool IsBlockCompletelyEnclosed(

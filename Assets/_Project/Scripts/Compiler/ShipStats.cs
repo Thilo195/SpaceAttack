@@ -70,6 +70,9 @@ namespace VoxelStarship.Compiler
         public float CurrentAmmo = 0f;
         public float MaxFuel = 0f;
         public float CurrentFuel = 0f;
+        public float MaxCargo = 0f;
+        public float CurrentCargo = 0f;
+        public int ActiveCargoBayCount = 0;
 
         [Header("Sensors & Dimensions")]
         public float SensorRange = 180f;
@@ -96,6 +99,7 @@ namespace VoxelStarship.Compiler
         public float PowerNormalized => MaxPower > 0f ? Mathf.Clamp01(CurrentPower / MaxPower) : 0f;
         public float AmmoNormalized => MaxAmmo > 0f ? Mathf.Clamp01(CurrentAmmo / MaxAmmo) : 1f;
         public float FuelNormalized => MaxFuel > 0f ? Mathf.Clamp01(CurrentFuel / MaxFuel) : 1f;
+        public float CargoNormalized => MaxCargo > 0f ? Mathf.Clamp01(CurrentCargo / MaxCargo) : 0f;
 
         public event Action<ShipStats> OnStatsChanged;
         public event Action<ShipStats> OnShieldShattered;
@@ -143,6 +147,8 @@ namespace VoxelStarship.Compiler
             CurrentShield = MaxShield;
             CurrentPower = MaxPower;
             CurrentAmmo = MaxAmmo;
+            CurrentFuel = MaxFuel;
+            CurrentCargo = MaxCargo;
             shieldDelayTimer = 0f;
             empDisruptionTimer = 0f;
             isShieldBroken = false;

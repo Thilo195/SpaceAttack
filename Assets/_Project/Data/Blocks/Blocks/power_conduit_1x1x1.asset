@@ -23,14 +23,14 @@ MonoBehaviour:
   RuntimePrefab: {fileID: 0}
   BakeIntoStaticHull: 1
   MirroredVariant: {fileID: 0}
-  Mass: 10
-  MaxHealth: 130
-  ArmorValue: 8
+  Mass: 18
+  MaxHealth: 180
+  ArmorValue: 10
   RicochetAngleBonus: 0
   ShieldCapacity: 0
   PowerGeneration: 0
   PowerConsumption: 0
-  BuiltInPowerTransferCapacity: 600
+  BuiltInPowerTransferCapacity: 2500
   SupportsEmbeddedCable: 1
   HeatGeneration: 0
   HeatDissipation: 0
@@ -50,11 +50,11 @@ MonoBehaviour:
   WeaponDefinition: {fileID: 0}
   HasGunBase: 0
   Cost:
-    Steel: 4
-    Copper: 12
-    Titanium: 4
-    Uranium: 0
-  BuildTimeSeconds: 1.5
+    Steel: 28
+    Copper: 65
+    Titanium: 36
+    Uranium: 12
+  BuildTimeSeconds: 4
   RequiresClearBack: 0
   RequiresClearTop: 0
   IsVolatile: 0

@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 23bba08d50b95f04c884d8cb1cd29b90, type: 3}
+  m_Name: cargo_hold_capital_4x3x6
+  m_EditorClassIdentifier: Assembly-CSharp::VoxelStarship.Core.BlockDefinitionSO
+  BlockId: cargo_hold_capital_4x3x6
+  DisplayName: Capital Cargo Vault (4x3x6)
+  Category: 8
+  Icon: {fileID: 0}
+  Dimensions: {x: 4, y: 3, z: 6}
+  SlopeShape: 0
+  EditorPrefab: {fileID: 0}
+  StaticMesh: {fileID: 0}
+  Material: {fileID: 2100000, guid: 38a707b38a4501549bb77ec9bc170484, type: 2}
+  RuntimePrefab: {fileID: 0}
+  BakeIntoStaticHull: 1
+  MirroredVariant: {fileID: 0}
+  Mass: 640
+  MaxHealth: 2800
+  ArmorValue: 10
+  RicochetAngleBonus: 0
+  ShieldCapacity: 0
+  PowerGeneration: 0
+  PowerConsumption: 0
+  BuiltInPowerTransferCapacity: 0
+  SupportsEmbeddedCable: 1
+  HeatGeneration: 0
+  HeatDissipation: 0
+  ThrustForce: 0
+  ThrusterRampUpSeconds: 0.65
+  GyroTorque: 0
+  AmmoCapacity: 43200
+  AmmoType: 4
+  IsAmmoConveyor: 0
+  IsCargoBay: 0
+  CommandPointGeneration: 0
+  CommandPointCost: 0
+  IsMultistructureHub: 0
+  UpgradeTarget: 0
+  UpgradeStat: 0
+  ShieldUpgradeStat: 0
+  ThrusterUpgradeStat: 0
+  ReactorUpgradeStat: 0
+  UpgradeBonusValue: 0
+  UpgradeMaxFlatGain: 0
+  UpgradeShotPowerMultiplier: 0
+  WeaponDefinition: {fileID: 0}
+  HasGunBase: 0
+  Cost:
+    Steel: 320
+    Copper: 75
+    Titanium: 70
+    Uranium: 0
+  BuildTimeSeconds: 20
+  RequiresClearBack: 0
+  RequiresClearFront: 0
+  RequiresClearTop: 0
+  IsVolatile: 0

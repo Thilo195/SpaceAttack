@@ -27,6 +27,8 @@ namespace VoxelStarship.Compiler
         public float GyroTorqueContribution;
         public float PowerGenContribution;
         public float AmmoCapacityContribution;
+        public float CargoCapacityContribution;
+        public bool IsActiveCargoBay;
         public RuntimeAmmoPool LinkedAmmoPool;
         public RuntimeAmmoPool LinkedFuelPool;
         public bool FuelStarvedShutdown;
@@ -39,11 +41,13 @@ namespace VoxelStarship.Compiler
         public bool HasVolatileDetonated;
 
         public bool IsDestroyed => CurrentHp <= 0.01f;
-        public bool IsVolatileBlock => Definition != null && (
-            Definition.IsVolatile
-            || Definition.Category == BlockCategory.Reactor
-            || Definition.Category == BlockCategory.AmmoDepot
-        );
+        public bool IsVolatileBlock => Definition != null
+            && WeaponLogisticsSolver.ResolveDepotOrConveyorKind(Definition) != AmmoKind.Cargo
+            && (
+                Definition.IsVolatile
+                || Definition.Category == BlockCategory.Reactor
+                || Definition.Category == BlockCategory.AmmoDepot
+            );
         public bool IsArmorBlock => Definition != null && (Definition.Category == BlockCategory.Hull || Definition.Category == BlockCategory.Slope);
         public bool IsCommandBlock => Definition != null && Definition.Category == BlockCategory.Cockpit;
         public bool IsVitalSystem => Definition != null && (
@@ -666,17 +670,29 @@ namespace VoxelStarship.Compiler
             if (block.AmmoCapacityContribution > 0.01f)
             {
                 block.LinkedAmmoPool?.OnDepotDestroyed(block.AmmoCapacityContribution);
-                bool isFuelDepot = WeaponLogisticsSolver.ResolveDepotOrConveyorKind(block.Definition) == AmmoKind.Fuel;
-                if (isFuelDepot)
+                AmmoKind kind = WeaponLogisticsSolver.ResolveDepotOrConveyorKind(block.Definition);
+                if (kind == AmmoKind.Fuel)
                 {
                     stats.MaxFuel = Mathf.Max(0f, stats.MaxFuel - block.AmmoCapacityContribution);
                     stats.CurrentFuel = Mathf.Min(stats.CurrentFuel, stats.MaxFuel);
                 }
-                else
+                else if (kind != AmmoKind.Cargo)
                 {
                     stats.MaxAmmo = Mathf.Max(0f, stats.MaxAmmo - block.AmmoCapacityContribution);
                     stats.CurrentAmmo = Mathf.Min(stats.CurrentAmmo, stats.MaxAmmo);
                 }
+            }
+
+            if (block.CargoCapacityContribution > 0.01f)
+            {
+                block.LinkedAmmoPool?.OnDepotDestroyed(block.CargoCapacityContribution);
+                stats.MaxCargo = Mathf.Max(0f, stats.MaxCargo - block.CargoCapacityContribution);
+                stats.CurrentCargo = Mathf.Min(stats.CurrentCargo, stats.MaxCargo);
+            }
+
+            if (block.IsActiveCargoBay)
+            {
+                stats.ActiveCargoBayCount = Mathf.Max(0, stats.ActiveCargoBayCount - 1);
             }
 
             if (block.ThrustContribution > 0.01f && _initialEffectiveThrust > 0.01f)

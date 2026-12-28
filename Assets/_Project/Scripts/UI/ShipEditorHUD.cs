@@ -71,6 +71,7 @@ namespace VoxelStarship.UI
         private GUIStyle _placeholderStyle;
         private GUIStyle _headerStyle;
         private GUIStyle _richLabelStyle;
+        private GUIStyle _partCardStyle;
         private Texture2D _panelBgTex;
         private Texture2D _tooltipBgTex;
         private Texture2D _btnNormalTex;
@@ -292,6 +293,17 @@ namespace VoxelStarship.UI
                 fontSize = 13,
                 richText = true,
                 wordWrap = true
+            };
+
+            _partCardStyle = new GUIStyle(_buttonStyle)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                richText = true,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                padding = new RectOffset(44, 6, 3, 3)
             };
         }
 
@@ -550,7 +562,7 @@ namespace VoxelStarship.UI
         private void DrawRightStatsPanel(float vWidth, float vHeight)
         {
             float panelWidth = 315f;
-            float panelHeight = vHeight - 238f;
+            float panelHeight = vHeight - 282f;
             Rect rect = new Rect(vWidth - panelWidth - 10f, 90f, panelWidth, panelHeight);
             ActivePanelRects.Add(rect);
 
@@ -595,6 +607,8 @@ namespace VoxelStarship.UI
                 : "";
             GUILayout.Label($"Ammo: <b>{r.TotalAmmoPool:0}</b>{ammoRateTxt}   |   Build: <b>{r.EstimatedBuildTimeSeconds:0.#}s</b>", _richLabelStyle);
             GUILayout.Label($"Fuel: <b>{r.TotalFuelPool:0}</b>{fuelRateTxt}", _richLabelStyle);
+            string cargoColor = r.TotalCargoPool > 0.5f ? "#22d3ee" : (r.UnlinkedCargoHolds.Count > 0 ? "#fbbf24" : "#94a3b8");
+            GUILayout.Label($"Cargo: <color={cargoColor}><b>{r.TotalCargoPool:0}</b></color>  ({r.ActiveCargoBayCount} Bay{(r.ActiveCargoBayCount == 1 ? "" : "s")})", _richLabelStyle);
 
             GUILayout.Space(6);
             GUILayout.Label("<color=#7dd3fc>RESOURCE COST</color>", _headerStyle);
@@ -634,89 +648,48 @@ namespace VoxelStarship.UI
 
         private void DrawBottomPalette(float vWidth, float vHeight)
         {
-            float height = 138f;
+            float height = 182f;
             Rect rect = new Rect(10f, vHeight - height - 10f, vWidth - 20f, height);
             ActivePanelRects.Add(rect);
 
             GUILayout.BeginArea(rect, _panelStyle);
 
-            // Category Filter Tabs
+            // Category Filter Tabs + compact Rot/Mode readout on the right
             GUILayout.BeginHorizontal();
-            DrawCategoryTabButton("All", PaletteCategoryTab.All, 46);
-            DrawCategoryTabButton("Structure", PaletteCategoryTab.Structure, 78);
-            DrawCategoryTabButton("Command", PaletteCategoryTab.Command, 78);
-            DrawCategoryTabButton("Energy", PaletteCategoryTab.Energy, 68);
-            DrawCategoryTabButton("Thrusters", PaletteCategoryTab.Thrusters, 78);
-            DrawCategoryTabButton("Shield", PaletteCategoryTab.Shield, 62);
-            DrawCategoryTabButton("Weapons", PaletteCategoryTab.Weapons, 74);
-            DrawCategoryTabButton("Logistics", PaletteCategoryTab.Logistics, 76);
-            DrawCategoryTabButton("Upgrades", PaletteCategoryTab.Upgrades, 78);
+            DrawCategoryTabButton("All", PaletteCategoryTab.All, 44);
+            DrawCategoryTabButton("Structure", PaletteCategoryTab.Structure, 76);
+            DrawCategoryTabButton("Command", PaletteCategoryTab.Command, 76);
+            DrawCategoryTabButton("Energy", PaletteCategoryTab.Energy, 66);
+            DrawCategoryTabButton("Thrusters", PaletteCategoryTab.Thrusters, 76);
+            DrawCategoryTabButton("Shield", PaletteCategoryTab.Shield, 60);
+            DrawCategoryTabButton("Weapons", PaletteCategoryTab.Weapons, 72);
+            DrawCategoryTabButton("Logistics", PaletteCategoryTab.Logistics, 74);
+            DrawCategoryTabButton("Upgrades", PaletteCategoryTab.Upgrades, 76);
             GUILayout.FlexibleSpace();
+            GUILayout.Label($"<size=11><color=#94a3b8>Rot: {editorController.CurrentRotation}  |  Mode: <b>{editorController.ToolMode}</b></color></size>", _richLabelStyle);
             GUILayout.EndHorizontal();
 
-            GUILayout.Space(3);
+            GUILayout.Space(4);
 
-            _paletteScrollPos = GUILayout.BeginScrollView(_paletteScrollPos, false, false, GUILayout.Height(56));
-            GUILayout.BeginHorizontal();
-            IReadOnlyList<BlockDefinitionSO> blocks = shipGrid.Catalog.AllBlocks;
-            int visibleIdx = 0;
-            for (int i = 0; i < blocks.Count; i++)
-            {
-                BlockDefinitionSO b = blocks[i];
-                if (!MatchesPaletteTab(b, _activePaletteTab)) continue;
-                visibleIdx++;
-
-                bool selected = editorController.SelectedBlock == b && editorController.ToolMode == EditorToolMode.Place;
-                Color prev = GUI.backgroundColor;
-                if (selected) GUI.backgroundColor = new Color(0.3f, 0.8f, 1f);
-
-                Texture2D previewTex = b.Material != null ? b.Material.GetTexture("_BaseMap") as Texture2D : null;
-                string shortName = FormatShortBlockName(b.DisplayName);
-                string keyHint = i < 9 ? $"[{i + 1}] " : "";
-                string label = previewTex != null
-                    ? $"        {keyHint}{shortName}\n        {b.Dimensions.x}x{b.Dimensions.y}x{b.Dimensions.z}"
-                    : $"{keyHint}{shortName}\n{b.Dimensions.x}x{b.Dimensions.y}x{b.Dimensions.z}";
-
-                if (GUILayout.Button(label, GUILayout.Height(42), GUILayout.MinWidth(108)))
-                {
-                    editorController.SelectBlockByIndex(i);
-                    editorController.SetToolMode(EditorToolMode.Place);
-                }
-
-                if (previewTex != null && Event.current.type == EventType.Repaint)
-                {
-                    Rect btnRect = GUILayoutUtility.GetLastRect();
-                    Rect thumbRect = new Rect(btnRect.x + 5f, btnRect.y + 5f, 32f, 32f);
-                    Rect uvRect = GetPalettePreviewUV(b);
-                    GUI.DrawTextureWithTexCoords(thumbRect, previewTex, uvRect);
-                }
-
-                GUI.backgroundColor = prev;
-            }
-            if (visibleIdx == 0)
-            {
-                GUILayout.Label("<color=#94a3b8>No blocks in this category.</color>", _richLabelStyle);
-            }
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
-            GUILayout.EndScrollView();
-
-            GUILayout.Space(2);
-
-            GUILayout.BeginHorizontal();
+            // Only show contextual mode bar when in Cable or Paint mode; in Place mode 100% of space goes to parts!
             if (editorController.ToolMode == EditorToolMode.Cable)
             {
+                GUILayout.BeginHorizontal();
                 GUILayout.Label("<color=#7dd3fc><b>Cable Tier:</b></color>", _richLabelStyle, GUILayout.Width(78));
                 DrawCableTierButton(CableTier.Tier1_Copper, 108);
                 DrawCableTierButton(CableTier.Tier2_Superconductor, 118);
                 DrawCableTierButton(CableTier.Tier3_PlasmaConduit, 118);
                 DrawCableTierButton(CableTier.None, 92);
                 GUILayout.Space(10);
-                GUILayout.Label("<size=11><color=#cbd5e1>Click/Drag through blocks to route | RMB Tap: Remove cable | For 600MW mains place Power Conduit 1x1x1</color></size>", _richLabelStyle);
+                GUILayout.Label("<size=11><color=#cbd5e1>Click/Drag through blocks to route | RMB Tap: Remove cable | For 2500MW mains place Power Conduit 1x1x1</color></size>", _richLabelStyle);
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+                GUILayout.Space(3);
             }
-            else
+            else if (editorController.ToolMode == EditorToolMode.Paint)
             {
-                GUILayout.Label("Color:", GUILayout.Width(48));
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("<color=#7dd3fc><b>Paint:</b></color>", _richLabelStyle, GUILayout.Width(48));
                 for (int i = 0; i < paintSwatches.Length; i++)
                 {
                     Color c = paintSwatches[i];
@@ -724,18 +697,76 @@ namespace VoxelStarship.UI
 
                     Color prev = GUI.backgroundColor;
                     GUI.backgroundColor = c;
-                    if (GUILayout.Button(isCurrent ? "●" : "", GUILayout.Width(34), GUILayout.Height(26)))
+                    if (GUILayout.Button(isCurrent ? "●" : "", GUILayout.Width(32), GUILayout.Height(24)))
                     {
                         editorController.SetActiveColor(c);
                     }
                     GUI.backgroundColor = prev;
                 }
-
-                GUILayout.Space(12);
-                GUILayout.Label($"Rot: {editorController.CurrentRotation}   |   Mode: <b>{editorController.ToolMode}</b>", _richLabelStyle);
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+                GUILayout.Space(3);
             }
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+
+            // Vertically scrolling multi-column grid of part cards (no horizontal scroll, zero icon/text overlap)
+            IReadOnlyList<BlockDefinitionSO> blocks = shipGrid.Catalog.AllBlocks;
+            var visibleIndices = new List<int>(blocks.Count);
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                if (MatchesPaletteTab(blocks[i], _activePaletteTab))
+                    visibleIndices.Add(i);
+            }
+
+            float innerW = rect.width - 24f;
+            int cols = Mathf.Max(4, Mathf.FloorToInt((innerW - 18f) / 168f));
+            float cardW = Mathf.Floor((innerW - 22f - (cols - 1) * 4f) / cols);
+
+            _paletteScrollPos = GUILayout.BeginScrollView(_paletteScrollPos, false, true, GUILayout.ExpandHeight(true));
+            if (visibleIndices.Count == 0)
+            {
+                GUILayout.Label("<color=#94a3b8>No blocks in this category.</color>", _richLabelStyle);
+            }
+            else
+            {
+                for (int rowStart = 0; rowStart < visibleIndices.Count; rowStart += cols)
+                {
+                    GUILayout.BeginHorizontal();
+                    int rowEnd = Mathf.Min(rowStart + cols, visibleIndices.Count);
+                    for (int k = rowStart; k < rowEnd; k++)
+                    {
+                        int i = visibleIndices[k];
+                        BlockDefinitionSO b = blocks[i];
+
+                        bool selected = editorController.SelectedBlock == b && editorController.ToolMode == EditorToolMode.Place;
+                        Color prev = GUI.backgroundColor;
+                        if (selected) GUI.backgroundColor = new Color(0.28f, 0.82f, 1f);
+
+                        Texture2D previewTex = b.Material != null ? b.Material.GetTexture("_BaseMap") as Texture2D : null;
+                        string shortName = FormatShortBlockName(b.DisplayName);
+                        string keyHint = i < 9 ? $"[{i + 1}] " : "";
+                        string label = $"{keyHint}{shortName}\n<color=#94a3b8>{b.Dimensions.x}x{b.Dimensions.y}x{b.Dimensions.z}</color>";
+
+                        if (GUILayout.Button(label, _partCardStyle, GUILayout.Width(cardW), GUILayout.Height(42)))
+                        {
+                            editorController.SelectBlockByIndex(i);
+                            editorController.SetToolMode(EditorToolMode.Place);
+                        }
+
+                        if (previewTex != null && Event.current.type == EventType.Repaint)
+                        {
+                            Rect btnRect = GUILayoutUtility.GetLastRect();
+                            Rect thumbRect = new Rect(btnRect.x + 5f, btnRect.y + 4f, 34f, 34f);
+                            Rect uvRect = GetPalettePreviewUV(b);
+                            GUI.DrawTextureWithTexCoords(thumbRect, previewTex, uvRect);
+                        }
+
+                        GUI.backgroundColor = prev;
+                    }
+                    GUILayout.FlexibleSpace();
+                    GUILayout.EndHorizontal();
+                }
+            }
+            GUILayout.EndScrollView();
 
             GUILayout.EndArea();
         }
@@ -765,8 +796,8 @@ namespace VoxelStarship.UI
                 case PaletteCategoryTab.Structure:
                     // Strictly armor/hull plates and slopes only
                     return (def.Category == BlockCategory.Hull || def.Category == BlockCategory.Slope)
-                           && !def.IsAmmoConveyor && !def.IsMultistructureHub && def.UpgradeTarget == BlockUpgradeTarget.None
-                           && !id.Contains("ammo") && !id.Contains("rocket") && !id.Contains("shield") && !id.Contains("cockpit")
+                           && !def.IsAmmoConveyor && !def.IsCargoBay && !def.IsMultistructureHub && def.UpgradeTarget == BlockUpgradeTarget.None
+                           && !id.Contains("ammo") && !id.Contains("rocket") && !id.Contains("cargo") && !id.Contains("shield") && !id.Contains("cockpit")
                            && !id.Contains("bridge") && !id.Contains("reactor") && !id.Contains("conduit")
                            && !id.Contains("hub") && !id.Contains("upgrade");
 
@@ -792,8 +823,9 @@ namespace VoxelStarship.UI
                 case PaletteCategoryTab.Logistics:
                     return def.Category == BlockCategory.AmmoDepot
                            || def.IsAmmoConveyor
+                           || def.IsCargoBay
                            || id.Contains("ammo") || id.Contains("rocket") || id.Contains("conveyor")
-                           || id.Contains("fuel");
+                           || id.Contains("fuel") || id.Contains("cargo");
 
                 case PaletteCategoryTab.Upgrades:
                     return def.IsMultistructureHub
@@ -858,6 +890,8 @@ namespace VoxelStarship.UI
                         ? $" (~{linkedFuel.TotalCapacity / fuelBurn:0}s from {linkedFuel.TotalCapacity:0} fuel)"
                         : "";
                     lines.Add($"Fuel Burn: <color=#a3e635><b>{fuelBurn:0.#}/s</b></color>{runtimeTxt}");
+                    if (ProceduralBlockMesh.IsLargeSphereReactor(d))
+                        lines.Add("<color=#94a3b8>Connect power conduits, fuel pipes & hubs into lower base platform.</color>");
                 }
                 if (rMods.HasAnyUpgrade)
                 {
@@ -931,14 +965,52 @@ namespace VoxelStarship.UI
             if (d.AmmoCapacity > 0f)
             {
                 AmmoKind storageKind = WeaponLogisticsSolver.ResolveDepotOrConveyorKind(d);
-                string storageLabel = storageKind == AmmoKind.Fuel ? "Fuel Tank (Fusion Fuel)" : $"Magazine ({storageKind})";
-                lines.Add($"{storageLabel}: <color=#fbbf24><b>+{d.AmmoCapacity:0}</b></color>");
+                if (storageKind == AmmoKind.Cargo)
+                {
+                    bool unlinked = repAll != null && repAll.UnlinkedCargoHolds.Contains(block);
+                    string linkTag = unlinked
+                        ? " <color=#f87171>[UNLINKED — 0 USABLE CAP]</color>"
+                        : " <color=#22d3ee>[LINKED TO BAY]</color>";
+                    lines.Add($"Cargo Hold: <color=#22d3ee><b>+{d.AmmoCapacity:0}</b></color>{linkTag}");
+                    lines.Add("<color=#94a3b8>Non-explosive storage. Must connect via Cargo Conveyor to a powered, unobstructed Exterior Cargo Bay.</color>");
+                }
+                else
+                {
+                    string storageLabel = storageKind == AmmoKind.Fuel ? "Fuel Tank (Fusion Fuel)" : $"Magazine ({storageKind})";
+                    lines.Add($"{storageLabel}: <color=#fbbf24><b>+{d.AmmoCapacity:0}</b></color>");
+                }
             }
             if (d.IsAmmoConveyor)
             {
                 AmmoKind pipeKind = WeaponLogisticsSolver.ResolveDepotOrConveyorKind(d);
-                string pipeLabel = pipeKind == AmmoKind.Fuel ? "Fuel Conduit Pipe" : $"Ammo Feeder ({pipeKind})";
+                string pipeLabel = pipeKind == AmmoKind.Fuel
+                    ? "Fuel Conduit Pipe"
+                    : (pipeKind == AmmoKind.Cargo ? "Cargo Conveyor" : $"Ammo Feeder ({pipeKind})");
                 lines.Add($"{pipeLabel}: <color=#cbd5e1>Fragile, Non-Explosive</color>");
+            }
+            if (d.IsCargoBay)
+            {
+                bool doorBlocked = false;
+                if (repAll != null)
+                {
+                    for (int bi = 0; bi < repAll.BlockedCargoBays.Count; bi++)
+                    {
+                        if (repAll.BlockedCargoBays[bi].Thruster == block) { doorBlocked = true; break; }
+                    }
+                }
+                string doorStatus = doorBlocked
+                    ? "<color=#f87171><b>OBSTRUCTED! Clear 4 cells in front (+Z)</b></color>"
+                    : "<color=#4ade80><b>CLEAR (+Z exterior bay)</b></color>";
+                lines.Add($"Exterior Cargo / Construction Bay: {doorStatus}");
+
+                AmmoClusterInfo linkedCargo = null;
+                if (repAll?.WeaponLogistics != null && hoveredBlockIdx >= 0)
+                    repAll.WeaponLogistics.CargoBayToCluster.TryGetValue(hoveredBlockIdx, out linkedCargo);
+                if (linkedCargo != null)
+                    lines.Add($"Linked Cargo Network: <color=#22d3ee><b>{linkedCargo.TotalCapacity:0} Cargo</b></color>");
+                else
+                    lines.Add("Linked Cargo Network: <color=#fbbf24><b>NO CARGO HOLD LINKED</b></color>");
+                lines.Add("<color=#94a3b8>Rotate (+Z) forcefield door to exterior hull; connect Cargo Holds via Cargo Conveyor.</color>");
             }
             if (d.IsMultistructureHub)
             {
@@ -1203,7 +1275,7 @@ namespace VoxelStarship.UI
         private void DrawSelectionActionBar(float vWidth, float vHeight)
         {
             float barW = Mathf.Min(760f, vWidth - 360f);
-            Rect rect = new Rect(12f, vHeight - 186f, barW, 38f);
+            Rect rect = new Rect(12f, vHeight - 230f, barW, 38f);
             ActivePanelRects.Add(rect);
 
             GUILayout.BeginArea(rect, _panelStyle);

@@ -246,6 +246,45 @@ namespace VoxelStarship.Tests
             Assert.Greater(directHit.HullDamageDealt, 0f);
         }
 
+        [Test]
+        public void ShipCompiler_CargoHoldRequiresPoweredClearExteriorBay_AndDeductsOnDestruction()
+        {
+            // 1. Properly linked & powered Cargo Hold -> Conveyor -> Exterior Cargo Bay (+Z clear)
+            var linkedBp = new ShipBlueprint { ShipName = "Freighter_Valid", GridScale = 1f };
+            linkedBp.Blocks.Add(new PlacedBlockData("cockpit_core_1x1x1", new Vector3Int(0, 0, 0), Vector3Int.zero, Color.gray));
+            linkedBp.Blocks.Add(new PlacedBlockData("reactor_fusion_1x1x1", new Vector3Int(0, 0, -1), Vector3Int.zero, Color.gray));
+            linkedBp.Blocks.Add(new PlacedBlockData("fuel_depot_1x1x1", new Vector3Int(-1, 0, -1), Vector3Int.zero, Color.gray));
+            linkedBp.Blocks.Add(new PlacedBlockData("cargo_bay_exterior_2x2x2", new Vector3Int(1, 0, 0), Vector3Int.zero, Color.gray));
+            linkedBp.Blocks.Add(new PlacedBlockData("cargo_conveyor_1x1x1", new Vector3Int(1, 0, -1), Vector3Int.zero, Color.gray));
+            linkedBp.Blocks.Add(new PlacedBlockData("cargo_hold_2x2x2", new Vector3Int(1, 0, -3), Vector3Int.zero, Color.gray));
+            // Embedded power cable from reactor (0,0,-1) -> cockpit (0,0,0) -> cargo bay (1,0,0)
+            linkedBp.PowerCables.Add(new PowerCableCellData(new Vector3Int(0, 0, -1), CableTier.Tier1_Copper));
+            linkedBp.PowerCables.Add(new PowerCableCellData(new Vector3Int(0, 0, 0), CableTier.Tier1_Copper));
+            linkedBp.PowerCables.Add(new PowerCableCellData(new Vector3Int(1, 0, 0), CableTier.Tier1_Copper));
+
+            CompiledShip validShip = CompileTracked(linkedBp, Vector3.zero, teamId: 0);
+            Assert.AreEqual(2400f, validShip.Stats.MaxCargo, 0.1f, "Linked & powered Cargo Hold must provide 2400 cargo.");
+            Assert.AreEqual(1, validShip.Stats.ActiveCargoBayCount);
+            Assert.AreEqual(0f, validShip.Stats.MaxAmmo, 0.1f, "Cargo Hold must NOT leak into weapon Ammo pool.");
+
+            // Destroying the Cargo Hold deducts its capacity without volatile explosion
+            RuntimeBlockState holdState = FindBlockState(validShip.VoxelDamageGrid, "cargo_hold_2x2x2");
+            Assert.IsNotNull(holdState);
+            Assert.IsFalse(holdState.IsVolatileBlock, "Cargo Hold must never be volatile.");
+            validShip.VoxelDamageGrid.ApplyLocalizedBlockDamage(holdState, 99999f, validShip.Stats);
+            Assert.AreEqual(0f, validShip.Stats.MaxCargo, 0.1f);
+
+            // 2. Obstructed Exterior Cargo Bay (+Z blocked by armor cube at z=2) -> 0 usable cargo!
+            var blockedBp = new ShipBlueprint { ShipName = "Freighter_Blocked", GridScale = 1f };
+            foreach (PlacedBlockData b in linkedBp.Blocks) blockedBp.Blocks.Add(b);
+            foreach (PowerCableCellData c in linkedBp.PowerCables) blockedBp.PowerCables.Add(c);
+            blockedBp.Blocks.Add(new PlacedBlockData("hull_cube_1x1x1", new Vector3Int(1, 0, 2), Vector3Int.zero, Color.gray));
+
+            CompiledShip blockedShip = CompileTracked(blockedBp, new Vector3(40f, 0f, 0f), teamId: 0);
+            Assert.AreEqual(0f, blockedShip.Stats.MaxCargo, 0.1f, "Obstructed Exterior Cargo Bay must grant 0 usable cargo.");
+            Assert.AreEqual(0, blockedShip.Stats.ActiveCargoBayCount);
+        }
+
         private static RuntimeBlockState FindBlockState(ShipVoxelDamageGrid grid, string blockId)
         {
             var field = typeof(ShipVoxelDamageGrid).GetField("_allBlocks", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);

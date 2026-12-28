@@ -185,6 +185,70 @@ namespace VoxelStarship.Tests
             Assert.Greater(WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(RequireBlock("upgrade_energy_damage_1x1x1")), 0f);
         }
 
+        [Test]
+        public void StarDestroyerShallowSlopesAndCorners_ExistWithMatchingGeometry()
+        {
+            string[] requiredIds =
+            {
+                "slope_5x1x1", "slope_5x1x2", "slope_6x1x1", "slope_7x1x1",
+                "slope_9x1x1", "slope_9x1x2", "slope_12x1x1", "slope_14x1x1", "slope_16x1x1",
+                "tri_corner_4x1x9", "tri_corner_5x1x9", "tri_corner_6x1x12", "tri_corner_7x1x14", "tri_corner_7x1x16",
+                "tri_inv_corner_4x1x9", "tri_inv_corner_5x1x9", "tri_inv_corner_6x1x12", "tri_inv_corner_7x1x14", "tri_inv_corner_7x1x16",
+                "tri_arrow_4x1x9", "tri_arrow_5x1x9", "tri_arrow_6x1x12"
+            };
+
+            foreach (string id in requiredIds)
+            {
+                BlockDefinitionSO def = RequireBlock(id);
+                Assert.AreEqual(BlockCategory.Slope, def.Category, id);
+                Mesh mesh = VoxelStarship.EditorMode.ProceduralBlockMesh.GetOrCreate(def);
+                Assert.IsNotNull(mesh, id);
+                Assert.Greater(mesh.vertexCount, 6, id);
+            }
+        }
+
+        [Test]
+        public void CargoBlocks_ExistWithNo1x1FillerCrates_IncreasingDensityAndNonVolatile()
+        {
+            BlockDefinitionSO holdSmall = RequireBlock("cargo_hold_2x2x2");
+            BlockDefinitionSO holdLarge = RequireBlock("cargo_hold_large_3x2x4");
+            BlockDefinitionSO holdCap = RequireBlock("cargo_hold_capital_4x3x6");
+            BlockDefinitionSO conveyor = RequireBlock("cargo_conveyor_1x1x1");
+            BlockDefinitionSO baySmall = RequireBlock("cargo_bay_exterior_2x2x2");
+            BlockDefinitionSO bayCap = RequireBlock("cargo_bay_capital_3x2x3");
+
+            // No 1x1x1 cargo holds anywhere in the catalog
+            foreach (BlockDefinitionSO def in _catalog.AllBlocks)
+            {
+                if (def != null && def.AmmoCapacity > 0f && WeaponLogisticsSolver.ResolveDepotOrConveyorKind(def) == AmmoKind.Cargo)
+                {
+                    int vol = def.Dimensions.x * def.Dimensions.y * def.Dimensions.z;
+                    Assert.GreaterOrEqual(vol, 8, $"Cargo Hold '{def.BlockId}' must be at least 2x2x2 (no 1x1x1 filler crates).");
+                    Assert.IsFalse(def.IsVolatile, $"Cargo Hold '{def.BlockId}' must not be volatile.");
+                }
+            }
+
+            float dSmall = holdSmall.AmmoCapacity / (holdSmall.Dimensions.x * holdSmall.Dimensions.y * holdSmall.Dimensions.z);
+            float dLarge = holdLarge.AmmoCapacity / (holdLarge.Dimensions.x * holdLarge.Dimensions.y * holdLarge.Dimensions.z);
+            float dCap = holdCap.AmmoCapacity / (holdCap.Dimensions.x * holdCap.Dimensions.y * holdCap.Dimensions.z);
+            Assert.Greater(dLarge, dSmall, "Large Cargo Hold must have higher cargo/voxel density than 2x2x2 Hold.");
+            Assert.Greater(dCap, dLarge, "Capital Cargo Vault must have higher cargo/voxel density than Large Hold.");
+
+            Assert.IsTrue(conveyor.IsAmmoConveyor);
+            Assert.AreEqual(AmmoKind.Cargo, WeaponLogisticsSolver.ResolveDepotOrConveyorKind(conveyor));
+            Assert.IsFalse(conveyor.IsVolatile);
+
+            Assert.IsTrue(baySmall.IsCargoBay);
+            Assert.IsTrue(baySmall.RequiresClearFront);
+            Assert.Greater(baySmall.PowerConsumption, 0f);
+            Assert.Greater(baySmall.CommandPointCost, 0);
+
+            Assert.IsTrue(bayCap.IsCargoBay);
+            Assert.IsTrue(bayCap.RequiresClearFront);
+            Assert.Greater(bayCap.PowerConsumption, baySmall.PowerConsumption);
+            Assert.Greater(bayCap.CommandPointCost, baySmall.CommandPointCost);
+        }
+
         private BlockDefinitionSO RequireBlock(string blockId)
         {
             BlockDefinitionSO def = _catalog.GetBlockOrNull(blockId);

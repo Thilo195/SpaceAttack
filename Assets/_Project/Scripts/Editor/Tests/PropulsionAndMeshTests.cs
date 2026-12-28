@@ -184,5 +184,35 @@ namespace VoxelStarship.Tests
                 Assert.AreEqual(normalMesh.triangles.Length, mirroredMesh.triangles.Length);
             }
         }
+
+        [Test]
+        public void ExteriorCargoBay_GeneratesRecessedHangarMeshAndForcefieldWithinBounds()
+        {
+            foreach (Vector3Int dim in new[] { new Vector3Int(2, 2, 2), new Vector3Int(3, 2, 3) })
+            {
+                BlockDefinitionSO bay = MakeDef($"cargo_bay_{dim.x}x{dim.y}x{dim.z}", BlockCategory.Utility, dim);
+                bay.IsCargoBay = true;
+                bay.RequiresClearFront = true;
+
+                Assert.IsTrue(ProceduralBlockMesh.IsExteriorCargoBay(bay));
+                Mesh mesh = ProceduralBlockMesh.GetOrCreate(bay);
+                Assert.IsNotNull(mesh);
+                Assert.Greater(mesh.vertexCount, 24, "Recessed hangar bay mesh must have perimeter frame + alcove geometry.");
+
+                Bounds b = mesh.bounds;
+                Assert.GreaterOrEqual(b.min.x, -0.52f);
+                Assert.LessOrEqual(b.max.x, dim.x - 0.48f);
+                Assert.GreaterOrEqual(b.min.y, -0.52f);
+                Assert.LessOrEqual(b.max.y, dim.y - 0.48f);
+                Assert.GreaterOrEqual(b.min.z, -0.52f);
+                Assert.LessOrEqual(b.max.z, dim.z - 0.48f);
+
+                var host = new GameObject($"BayFieldHost_{dim.x}");
+                _created.Add(host);
+                GameObject field = ProceduralBlockMesh.BuildCargoBayForcefieldVisual(host.transform, dim);
+                Assert.IsNotNull(field);
+                Assert.IsNotNull(field.GetComponent<MeshFilter>().sharedMesh);
+            }
+        }
     }
 }

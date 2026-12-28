@@ -47,6 +47,14 @@ namespace VoxelStarship.EditorMode
                    && def.Dimensions.z >= 2;
         }
 
+        public static bool IsExteriorCargoBay(BlockDefinitionSO def)
+        {
+            return def != null
+                   && def.IsCargoBay
+                   && def.Dimensions.x >= 2
+                   && def.Dimensions.y >= 2;
+        }
+
         public static Mesh GetOrCreate(BlockDefinitionSO def, bool mirrored = false)
         {
             if (def.StaticMesh != null && !mirrored) return def.StaticMesh;
@@ -54,8 +62,11 @@ namespace VoxelStarship.EditorMode
             bool isSlope = def.Category == BlockCategory.Slope;
             bool isEngine = def.Category == BlockCategory.Engine;
             bool isLargeReactor = IsLargeSphereReactor(def);
+            bool isCargoBay = IsExteriorCargoBay(def);
             bool directionalAtlas = !isSlope && UsesDirectionalAtlas(def);
-            int baseShape = isSlope ? (1 + (int)def.SlopeShape) : (isEngine ? 10 : (isLargeReactor ? 20 : 0));
+            int baseShape = isSlope
+                ? (1 + (int)def.SlopeShape)
+                : (isEngine ? 10 : (isLargeReactor ? 20 : (isCargoBay ? 30 : 0)));
             int shapeKey = mirrored ? (baseShape + 100) : baseShape;
             var key = (def.Dimensions, shapeKey, directionalAtlas);
 
@@ -70,6 +81,10 @@ namespace VoxelStarship.EditorMode
             else if (isLargeReactor)
             {
                 mesh = BuildLargeReactorPlatformAndSphereMesh(def.Dimensions, directionalAtlas);
+            }
+            else if (isCargoBay)
+            {
+                mesh = BuildExteriorCargoBayMesh(def.Dimensions, directionalAtlas);
             }
             else if (!isSlope)
             {
@@ -220,6 +235,10 @@ namespace VoxelStarship.EditorMode
             else if (IsLargeSphereReactor(def))
             {
                 BuildReactorGlowVisual(root.transform, def.Dimensions);
+            }
+            else if (IsExteriorCargoBay(def))
+            {
+                BuildCargoBayForcefieldVisual(root.transform, def.Dimensions);
             }
 
             if (addCollider)
@@ -1233,6 +1252,150 @@ namespace VoxelStarship.EditorMode
                     tris.Add(a); tris.Add(c); tris.Add(d);
                 }
             }
+        }
+
+        // =========================================================================
+        // EXTERIOR CARGO / CONSTRUCTION HANGAR BAY (+Z RECESSED FORCEFIELD DOOR)
+        // =========================================================================
+
+        private static readonly Dictionary<Vector3Int, Mesh> CargoBayFieldCache = new();
+        private static Material _sharedCargoBayFieldMat;
+
+        private static void ComputeCargoBayAperture(
+            Vector3Int dim,
+            out float ix0, out float ix1,
+            out float iy0, out float iy1,
+            out float iz0, out float z1)
+        {
+            float x0 = -0.5f, x1 = dim.x - 0.5f;
+            float y0 = -0.5f, y1 = dim.y - 0.5f;
+            z1 = dim.z - 0.5f;
+
+            float frameX = Mathf.Clamp(dim.x * 0.16f, 0.22f, 0.42f);
+            float frameY = Mathf.Clamp(dim.y * 0.16f, 0.22f, 0.38f);
+            float recessDepth = Mathf.Clamp(dim.z * 0.48f, 0.55f, Mathf.Max(0.55f, dim.z - 0.45f));
+
+            ix0 = x0 + frameX;
+            ix1 = x1 - frameX;
+            iy0 = y0 + frameY;
+            iy1 = y1 - frameY;
+            iz0 = z1 - recessDepth;
+        }
+
+        /// <summary>
+        /// Builds an armored exterior Cargo/Construction Bay with a recessed hollow hangar alcove
+        /// opening on the +Z front face and interior docking deck guide rails.
+        /// </summary>
+        private static Mesh BuildExteriorCargoBayMesh(Vector3Int dim, bool useDirectionalAtlas)
+        {
+            float x0 = -0.5f, x1 = dim.x - 0.5f;
+            float y0 = -0.5f, y1 = dim.y - 0.5f;
+            float z0 = -0.5f;
+            ComputeCargoBayAperture(dim, out float ix0, out float ix1, out float iy0, out float iy1, out float iz0, out float z1);
+
+            var verts = new List<Vector3>(256);
+            var uvs = new List<Vector2>(256);
+            var tris = new List<int>(384);
+
+            Vector2 sideMin = useDirectionalAtlas ? new Vector2(0.5f + AtlasPad, AtlasPad) : Vector2.zero;
+            Vector2 sideMax = useDirectionalAtlas ? new Vector2(1f - AtlasPad, 0.5f - AtlasPad) : Vector2.one;
+            Vector2 topMin = useDirectionalAtlas ? new Vector2(AtlasPad, AtlasPad) : Vector2.zero;
+            Vector2 topMax = useDirectionalAtlas ? new Vector2(0.5f - AtlasPad, 0.5f - AtlasPad) : Vector2.one;
+            Vector2 doorMin = useDirectionalAtlas ? new Vector2(AtlasPad, 0.5f + AtlasPad) : Vector2.zero;
+            Vector2 doorMax = useDirectionalAtlas ? new Vector2(0.5f - AtlasPad, 1f - AtlasPad) : Vector2.one;
+
+            // 1. Solid rear core bulkhead (z0..iz0) where cargo conveyors & power cables connect
+            AppendAxisAlignedBox(verts, uvs, tris, x0, y0, z0, x1, y1, iz0, sideMin, sideMax, topMin, topMax);
+
+            // 2. Bottom hangar deck sill (z: iz0..z1)
+            AppendAxisAlignedBox(verts, uvs, tris, x0, y0, iz0, x1, iy0, z1, sideMin, sideMax, doorMin, doorMax);
+
+            // 3. Top hangar lintel (z: iz0..z1)
+            AppendAxisAlignedBox(verts, uvs, tris, x0, iy1, iz0, x1, y1, z1, sideMin, sideMax, topMin, topMax);
+
+            // 4. Left & right vertical hangar jamb walls (z: iz0..z1)
+            AppendAxisAlignedBox(verts, uvs, tris, x0, iy0, iz0, ix0, iy1, z1, doorMin, doorMax, topMin, topMax);
+            AppendAxisAlignedBox(verts, uvs, tris, ix1, iy0, iz0, x1, iy1, z1, doorMin, doorMax, topMin, topMax);
+
+            // 5. Interior docking guide rails on the hangar deck floor so the +Z opening reads clearly
+            float apertureW = ix1 - ix0;
+            if (apertureW > 0.6f)
+            {
+                float railW = Mathf.Clamp(apertureW * 0.08f, 0.06f, 0.14f);
+                float railH = 0.055f;
+                float railInset = apertureW * 0.18f;
+                AppendAxisAlignedBox(verts, uvs, tris, ix0 + railInset, iy0, iz0 + 0.04f, ix0 + railInset + railW, iy0 + railH, z1 - 0.06f, doorMin, doorMax, doorMin, doorMax);
+                AppendAxisAlignedBox(verts, uvs, tris, ix1 - railInset - railW, iy0, iz0 + 0.04f, ix1 - railInset, iy0 + railH, z1 - 0.06f, doorMin, doorMax, doorMin, doorMax);
+            }
+
+            var mesh = new Mesh { name = $"ExteriorCargoBay_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.colors32 = CreateWhiteColors(verts.Count);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static GameObject BuildCargoBayForcefieldVisual(Transform parent, Vector3Int dim)
+        {
+            if (_sharedCargoBayFieldMat == null)
+            {
+                Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                _sharedCargoBayFieldMat = new Material(unlit) { name = "CargoBayForcefieldMat" };
+                _sharedCargoBayFieldMat.SetFloat("_Surface", 1f);
+                _sharedCargoBayFieldMat.SetFloat("_Blend", 0f);
+                _sharedCargoBayFieldMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                _sharedCargoBayFieldMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                _sharedCargoBayFieldMat.SetFloat("_ZWrite", 0f);
+                _sharedCargoBayFieldMat.SetFloat("_Cull", 0f);
+                _sharedCargoBayFieldMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                _sharedCargoBayFieldMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                Color col = new Color(0.14f, 0.88f, 0.98f, 0.42f);
+                _sharedCargoBayFieldMat.SetColor("_BaseColor", col);
+                _sharedCargoBayFieldMat.SetColor("_Color", col);
+            }
+
+            var go = new GameObject("CargoBayForcefield");
+            go.transform.SetParent(parent, false);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = GetOrCreateCargoBayFieldMesh(dim);
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = _sharedCargoBayFieldMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            return go;
+        }
+
+        private static Mesh GetOrCreateCargoBayFieldMesh(Vector3Int dim)
+        {
+            if (CargoBayFieldCache.TryGetValue(dim, out Mesh cached) && cached != null)
+                return cached;
+
+            ComputeCargoBayAperture(dim, out float ix0, out float ix1, out float iy0, out float iy1, out _, out float z1);
+            float zField = z1 - 0.10f;
+
+            Vector3[] verts =
+            {
+                new(ix0, iy0, zField),
+                new(ix1, iy0, zField),
+                new(ix1, iy1, zField),
+                new(ix0, iy1, zField)
+            };
+            Vector2[] uvs = { new(0, 0), new(1, 0), new(1, 1), new(0, 1) };
+            int[] tris = { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 }; // Double-sided atmospheric barrier
+
+            var mesh = new Mesh { name = $"CargoBayForcefield_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.colors32 = CreateWhiteColors(4);
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            CargoBayFieldCache[dim] = mesh;
+            return mesh;
         }
     }
 }

@@ -37,7 +37,8 @@ namespace VoxelStarship.Core
         None = 0,
         Shells = 1,
         Rockets = 2,
-        Fuel = 3
+        Fuel = 3,
+        Cargo = 4
     }
 
     /// <summary>

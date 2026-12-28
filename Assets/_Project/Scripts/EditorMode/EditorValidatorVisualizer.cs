@@ -261,7 +261,9 @@ namespace VoxelStarship.EditorMode
 
         private void RefreshThrusterWarnings(ShipStatsReport report)
         {
-            int needed = report != null ? report.BlockedThrusters.Count : 0;
+            int thrusterCount = report != null ? report.BlockedThrusters.Count : 0;
+            int bayCount = report != null ? report.BlockedCargoBays.Count : 0;
+            int needed = thrusterCount + bayCount;
 
             while (_thrusterLines.Count < needed)
             {
@@ -272,7 +274,9 @@ namespace VoxelStarship.EditorMode
             {
                 if (i < needed)
                 {
-                    ThrusterExhaustIssue issue = report.BlockedThrusters[i];
+                    ThrusterExhaustIssue issue = i < thrusterCount
+                        ? report.BlockedThrusters[i]
+                        : report.BlockedCargoBays[i - thrusterCount];
                     LineRenderer lr = _thrusterLines[i];
                     lr.enabled = true;
                     lr.startColor = exhaustBlockedColor;
@@ -459,6 +463,7 @@ namespace VoxelStarship.EditorMode
             AmmoKind.Shells => new Color(1.0f, 0.72f, 0.18f, 0.96f),   // Amber Gold
             AmmoKind.Rockets => new Color(1.0f, 0.30f, 0.22f, 0.96f),  // Crimson Orange
             AmmoKind.Fuel => new Color(0.68f, 1.0f, 0.20f, 0.96f),     // Lime Fusion Fuel
+            AmmoKind.Cargo => new Color(0.18f, 0.90f, 0.96f, 0.96f),   // Bright Teal-Cyan Cargo
             _ => new Color(0.8f, 0.8f, 0.8f, 0.9f)
         };
 

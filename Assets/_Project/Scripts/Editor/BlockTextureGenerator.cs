@@ -123,13 +123,13 @@ namespace VoxelStarship.EditorTools
                 conduitDef.Category = BlockCategory.PowerConduit;
                 conduitDef.Dimensions = Vector3Int.one;
                 conduitDef.BakeIntoStaticHull = true;
-                conduitDef.Mass = 12f;
-                conduitDef.MaxHealth = 95f;
-                conduitDef.ArmorValue = 8f;
-                conduitDef.BuiltInPowerTransferCapacity = 600f;
+                conduitDef.Mass = 18f;
+                conduitDef.MaxHealth = 180f;
+                conduitDef.ArmorValue = 10f;
+                conduitDef.BuiltInPowerTransferCapacity = 2500f;
                 conduitDef.SupportsEmbeddedCable = true;
-                conduitDef.Cost = new ResourceCost { Steel = 4, Copper = 12, Titanium = 4 };
-                conduitDef.BuildTimeSeconds = 1.5f;
+                conduitDef.Cost = new ResourceCost { Steel = 28, Copper = 65, Titanium = 36, Uranium = 12 };
+                conduitDef.BuildTimeSeconds = 4f;
                 AssetDatabase.CreateAsset(conduitDef, conduitPath);
                 changed = true;
             }
@@ -227,9 +227,19 @@ namespace VoxelStarship.EditorTools
             {
                 ("slope_1x1x1", new Vector3Int(1, 1, 1),  6f,  95f, 18f, 20f,  4),
                 ("slope_3x1x1", new Vector3Int(3, 1, 1), 18f, 260f, 22f, 30f, 10),
-                ("slope_4x1x1", new Vector3Int(4, 1, 1), 24f, 340f, 24f, 35f, 14),
-                ("slope_2x1x2", new Vector3Int(2, 1, 2), 24f, 360f, 22f, 25f, 14),
-                ("slope_4x1x2", new Vector3Int(4, 1, 2), 48f, 680f, 26f, 35f, 28)
+                ("slope_4x1x1",  new Vector3Int(4, 1, 1),  24f,  340f, 24f, 35f, 14),
+                ("slope_2x1x2",  new Vector3Int(2, 1, 2),  24f,  360f, 22f, 25f, 14),
+                ("slope_4x1x2",  new Vector3Int(4, 1, 2),  48f,  680f, 26f, 35f, 28),
+                // Star Destroyer shallow flat slopes (Front upper 5:1, Front lower 6:1 & 7:1, Side dorsal 9:1, Side ventral 12:1 / 14:1 / 16:1)
+                ("slope_5x1x1",  new Vector3Int(5, 1, 1),  70f, 2100f, 54f, 38f, 18),
+                ("slope_5x1x2",  new Vector3Int(5, 1, 2), 140f, 4200f, 56f, 38f, 36),
+                ("slope_6x1x1",  new Vector3Int(6, 1, 1),  84f, 2520f, 56f, 40f, 22),
+                ("slope_7x1x1",  new Vector3Int(7, 1, 1),  98f, 2940f, 56f, 40f, 26),
+                ("slope_9x1x1",  new Vector3Int(9, 1, 1), 126f, 3780f, 58f, 42f, 34),
+                ("slope_9x1x2",  new Vector3Int(9, 1, 2), 252f, 7560f, 58f, 42f, 68),
+                ("slope_12x1x1", new Vector3Int(12, 1, 1), 168f, 5040f, 58f, 43f, 44),
+                ("slope_14x1x1", new Vector3Int(14, 1, 1), 196f, 5880f, 60f, 44f, 52),
+                ("slope_16x1x1", new Vector3Int(16, 1, 1), 224f, 6720f, 60f, 44f, 60)
             };
 
             var createdSlopes = new System.Collections.Generic.List<BlockDefinitionSO>(slopeSpecs.Length);
@@ -269,7 +279,21 @@ namespace VoxelStarship.EditorTools
                 ("tri_corner_2x1x2",     "Wide Corner Triangle 2x1x2",      new Vector3Int(2, 1, 2), SlopeShape.CornerPyramid,         38f, 1200f, 50f, 32f, 18),
                 ("tri_corner_3x1x5",     "Star Destroyer Corner 3x1x5",     new Vector3Int(3, 1, 5), SlopeShape.CornerPyramid,         72f, 2150f, 54f, 38f, 32),
                 ("tri_inv_corner_2x1x2", "Inner Corner Triangle 2x1x2",     new Vector3Int(2, 1, 2), SlopeShape.InvertedCornerPyramid, 56f, 1700f, 52f, 32f, 24),
-                ("tri_inv_corner_3x1x5", "Star Destroyer Inner Corner 3x1x5", new Vector3Int(3, 1, 5), SlopeShape.InvertedCornerPyramid, 160f, 4400f, 56f, 38f, 62)
+                ("tri_inv_corner_3x1x5", "Star Destroyer Inner Corner 3x1x5", new Vector3Int(3, 1, 5), SlopeShape.InvertedCornerPyramid, 160f, 4400f, 56f, 38f, 62),
+                // Star Destroyer razor-flat Outer Corners, Inner Corners, and Arrowhead Edges (4:1/5:1 x 9:1 dorsal, 6:1/7:1 x 12:1/14:1/16:1 ventral)
+                ("tri_corner_4x1x9",     "SD Outer Corner 4x1x9",           new Vector3Int(4, 1, 9),  SlopeShape.CornerPyramid,         180f,  5400f, 56f, 40f,  58),
+                ("tri_corner_5x1x9",     "SD Outer Corner 5x1x9",           new Vector3Int(5, 1, 9),  SlopeShape.CornerPyramid,         225f,  6750f, 56f, 41f,  72),
+                ("tri_corner_6x1x12",    "SD Outer Corner 6x1x12",          new Vector3Int(6, 1, 12), SlopeShape.CornerPyramid,         360f, 10800f, 58f, 42f, 110),
+                ("tri_corner_7x1x14",    "SD Outer Corner 7x1x14",          new Vector3Int(7, 1, 14), SlopeShape.CornerPyramid,         490f, 14700f, 60f, 44f, 148),
+                ("tri_corner_7x1x16",    "SD Outer Corner 7x1x16",          new Vector3Int(7, 1, 16), SlopeShape.CornerPyramid,         560f, 16800f, 60f, 44f, 168),
+                ("tri_inv_corner_4x1x9",  "SD Inner Corner 4x1x9",          new Vector3Int(4, 1, 9),  SlopeShape.InvertedCornerPyramid, 396f, 10800f, 56f, 40f, 118),
+                ("tri_inv_corner_5x1x9",  "SD Inner Corner 5x1x9",          new Vector3Int(5, 1, 9),  SlopeShape.InvertedCornerPyramid, 495f, 13500f, 56f, 41f, 148),
+                ("tri_inv_corner_6x1x12", "SD Inner Corner 6x1x12",         new Vector3Int(6, 1, 12), SlopeShape.InvertedCornerPyramid, 792f, 21600f, 58f, 42f, 230),
+                ("tri_inv_corner_7x1x14", "SD Inner Corner 7x1x14",         new Vector3Int(7, 1, 14), SlopeShape.InvertedCornerPyramid, 1078f, 29400f, 60f, 44f, 310),
+                ("tri_inv_corner_7x1x16", "SD Inner Corner 7x1x16",         new Vector3Int(7, 1, 16), SlopeShape.InvertedCornerPyramid, 1232f, 33600f, 60f, 44f, 355),
+                ("tri_arrow_4x1x9",      "SD Arrowhead Edge 4x1x9",         new Vector3Int(4, 1, 9),  SlopeShape.ArrowheadTriangle,     324f,  9360f, 56f, 40f,  96),
+                ("tri_arrow_5x1x9",      "SD Arrowhead Edge 5x1x9",         new Vector3Int(5, 1, 9),  SlopeShape.ArrowheadTriangle,     405f, 11700f, 56f, 41f, 120),
+                ("tri_arrow_6x1x12",     "SD Arrowhead Edge 6x1x12",        new Vector3Int(6, 1, 12), SlopeShape.ArrowheadTriangle,     648f, 18720f, 58f, 42f, 190)
             };
 
             foreach (var ts in triSpecs)
@@ -705,7 +729,7 @@ namespace VoxelStarship.EditorTools
                 d.ArmorValue = 22f;
                 d.PowerConsumption = 60f;
                 d.HeatGeneration = 42f;
-                d.CommandPointCost = 8;
+                d.CommandPointCost = 16;
                 d.RequiresClearTop = false;
                 d.WeaponDefinition = fixedLaserLargeWep;
                 d.Cost = new ResourceCost { Steel = 110, Copper = 95, Titanium = 75, Uranium = 14 };
@@ -765,7 +789,7 @@ namespace VoxelStarship.EditorTools
                 d.ShieldCapacity = 4200f;
                 d.PowerConsumption = 95f;
                 d.HeatGeneration = 30f;
-                d.CommandPointCost = 10;
+                d.CommandPointCost = 24;
                 d.Mass = 160f;
                 d.MaxHealth = 950f;
                 d.ArmorValue = 16f;
@@ -878,7 +902,7 @@ namespace VoxelStarship.EditorTools
                 d.ThrusterRampUpSeconds = 3.2f;
                 d.PowerConsumption = 110f;
                 d.HeatGeneration = 42f;
-                d.CommandPointCost = 8;
+                d.CommandPointCost = 14;
                 d.RequiresClearBack = true;
                 d.Mass = 210f;
                 d.MaxHealth = 1350f;
@@ -896,7 +920,7 @@ namespace VoxelStarship.EditorTools
                 d.ThrusterRampUpSeconds = 6.0f;
                 d.PowerConsumption = 380f;
                 d.HeatGeneration = 130f;
-                d.CommandPointCost = 18;
+                d.CommandPointCost = 36;
                 d.RequiresClearBack = true;
                 d.Mass = 980f;
                 d.MaxHealth = 4800f;
@@ -991,7 +1015,7 @@ namespace VoxelStarship.EditorTools
                 d.Dimensions = new Vector3Int(2, 2, 2);
                 d.PowerGeneration = 960f;
                 d.HeatGeneration = 110f;
-                d.CommandPointCost = 2;
+                d.CommandPointCost = 12;
                 d.IsVolatile = true;
                 d.Mass = 140f;
                 d.MaxHealth = 720f;
@@ -1007,7 +1031,7 @@ namespace VoxelStarship.EditorTools
                 d.Dimensions = new Vector3Int(3, 3, 3);
                 d.PowerGeneration = 4320f;
                 d.HeatGeneration = 360f;
-                d.CommandPointCost = 4;
+                d.CommandPointCost = 28;
                 d.IsVolatile = true;
                 d.Mass = 400f;
                 d.MaxHealth = 1850f;
@@ -1023,7 +1047,7 @@ namespace VoxelStarship.EditorTools
                 d.Dimensions = new Vector3Int(5, 5, 5);
                 d.PowerGeneration = 28000f;
                 d.HeatGeneration = 1500f;
-                d.CommandPointCost = 6;
+                d.CommandPointCost = 65;
                 d.IsVolatile = true;
                 d.Mass = 1500f;
                 d.MaxHealth = 5400f;
@@ -1092,6 +1116,105 @@ namespace VoxelStarship.EditorTools
                 d.ArmorValue = 14f;
                 d.Cost = new ResourceCost { Steel = 28, Copper = 22, Titanium = 30, Uranium = 4 };
                 d.BuildTimeSeconds = 4.5f;
+            });
+
+            // 2F. Cargo Holds (2x2x2 minimum — no 1x1x1 filler crates), Cargo Conveyor, and Exterior Cargo/Construction Bays
+            EnsureBlock("cargo_hold_2x2x2", d =>
+            {
+                d.DisplayName = "Cargo Hold (2x2x2)";
+                d.Category = BlockCategory.Utility;
+                d.Dimensions = new Vector3Int(2, 2, 2);
+                d.AmmoType = AmmoKind.Cargo;
+                d.AmmoCapacity = 2400f;
+                d.IsVolatile = false;
+                d.Mass = 95f;
+                d.MaxHealth = 420f;
+                d.ArmorValue = 6f;
+                d.Cost = new ResourceCost { Steel = 45, Copper = 12, Titanium = 8 };
+                d.BuildTimeSeconds = 4f;
+            });
+
+            EnsureBlock("cargo_hold_large_3x2x4", d =>
+            {
+                d.DisplayName = "Large Cargo Hold (3x2x4)";
+                d.Category = BlockCategory.Utility;
+                d.Dimensions = new Vector3Int(3, 2, 4);
+                d.AmmoType = AmmoKind.Cargo;
+                d.AmmoCapacity = 10800f;
+                d.IsVolatile = false;
+                d.Mass = 240f;
+                d.MaxHealth = 1050f;
+                d.ArmorValue = 8f;
+                d.Cost = new ResourceCost { Steel = 120, Copper = 28, Titanium = 24 };
+                d.BuildTimeSeconds = 9f;
+            });
+
+            EnsureBlock("cargo_hold_capital_4x3x6", d =>
+            {
+                d.DisplayName = "Capital Cargo Vault (4x3x6)";
+                d.Category = BlockCategory.Utility;
+                d.Dimensions = new Vector3Int(4, 3, 6);
+                d.AmmoType = AmmoKind.Cargo;
+                d.AmmoCapacity = 43200f;
+                d.IsVolatile = false;
+                d.Mass = 640f;
+                d.MaxHealth = 2800f;
+                d.ArmorValue = 10f;
+                d.Cost = new ResourceCost { Steel = 320, Copper = 75, Titanium = 70 };
+                d.BuildTimeSeconds = 20f;
+            });
+
+            EnsureBlock("cargo_conveyor_1x1x1", d =>
+            {
+                d.DisplayName = "Cargo Conveyor (1x1x1)";
+                d.Category = BlockCategory.Utility;
+                d.Dimensions = Vector3Int.one;
+                d.AmmoType = AmmoKind.Cargo;
+                d.IsAmmoConveyor = true;
+                d.IsVolatile = false;
+                d.Mass = 6f;
+                d.MaxHealth = 45f;
+                d.ArmorValue = 2f;
+                d.Cost = new ResourceCost { Steel = 6, Copper = 4 };
+                d.BuildTimeSeconds = 1f;
+            });
+
+            EnsureBlock("cargo_bay_exterior_2x2x2", d =>
+            {
+                d.DisplayName = "Exterior Cargo Bay (2x2x2)";
+                d.Category = BlockCategory.Utility;
+                d.Dimensions = new Vector3Int(2, 2, 2);
+                d.AmmoType = AmmoKind.Cargo;
+                d.IsCargoBay = true;
+                d.RequiresClearFront = true;
+                d.IsVolatile = false;
+                d.PowerConsumption = 35f;
+                d.HeatGeneration = 10f;
+                d.CommandPointCost = 8;
+                d.Mass = 110f;
+                d.MaxHealth = 680f;
+                d.ArmorValue = 14f;
+                d.Cost = new ResourceCost { Steel = 85, Copper = 55, Titanium = 45 };
+                d.BuildTimeSeconds = 6f;
+            });
+
+            EnsureBlock("cargo_bay_capital_3x2x3", d =>
+            {
+                d.DisplayName = "Capital Construction Bay (3x2x3)";
+                d.Category = BlockCategory.Utility;
+                d.Dimensions = new Vector3Int(3, 2, 3);
+                d.AmmoType = AmmoKind.Cargo;
+                d.IsCargoBay = true;
+                d.RequiresClearFront = true;
+                d.IsVolatile = false;
+                d.PowerConsumption = 90f;
+                d.HeatGeneration = 24f;
+                d.CommandPointCost = 18;
+                d.Mass = 260f;
+                d.MaxHealth = 1650f;
+                d.ArmorValue = 18f;
+                d.Cost = new ResourceCost { Steel = 210, Copper = 140, Titanium = 120, Uranium = 12 };
+                d.BuildTimeSeconds = 13f;
             });
 
             // 3. Register new blocks into BlockCatalog.asset if missing
@@ -1174,7 +1297,7 @@ namespace VoxelStarship.EditorTools
                 else if (id.Contains("conduit"))
                 {
                     if (def.Category != BlockCategory.PowerConduit) { def.Category = BlockCategory.PowerConduit; dirty = true; }
-                    if (def.BuiltInPowerTransferCapacity <= 0f) { def.BuiltInPowerTransferCapacity = 600f; dirty = true; }
+                    if (def.BuiltInPowerTransferCapacity < 2500f) { def.BuiltInPowerTransferCapacity = 2500f; dirty = true; }
                 }
                 else if (id.Contains("turret") || def.Category == BlockCategory.Weapon)
                 {
@@ -1304,11 +1427,17 @@ namespace VoxelStarship.EditorTools
                     if (ApplyBlockStats(d, 20f, 160f, 8f)) changed = true;
                     if (d.ShieldCapacity < 450f) { d.ShieldCapacity = 480f; EditorUtility.SetDirty(d); changed = true; }
                 }
+                else if (id == "cargo_hold_2x2x2") { if (ApplyBlockStats(d, 95f, 420f, 6f)) changed = true; }
+                else if (id == "cargo_hold_large_3x2x4") { if (ApplyBlockStats(d, 240f, 1050f, 8f)) changed = true; }
+                else if (id == "cargo_hold_capital_4x3x6") { if (ApplyBlockStats(d, 640f, 2800f, 10f)) changed = true; }
+                else if (id == "cargo_conveyor_1x1x1") { if (ApplyBlockStats(d, 6f, 45f, 2f)) changed = true; }
+                else if (id == "cargo_bay_exterior_2x2x2") { if (ApplyBlockStats(d, 110f, 680f, 14f)) changed = true; }
+                else if (id == "cargo_bay_capital_3x2x3") { if (ApplyBlockStats(d, 260f, 1650f, 18f)) changed = true; }
                 else if (id.Contains("conveyor") || id.Contains("fuel_pipe")) { if (ApplyBlockStats(d, 5f, 45f, 2f)) changed = true; }
                 else if (id == "fuel_depot_large_2x2x2") { if (ApplyBlockStats(d, 140f, 680f, 12f)) changed = true; }
                 else if (id.Contains("fuel_depot")) { if (ApplyBlockStats(d, 20f, 120f, 6f)) changed = true; }
                 else if (id.Contains("ammo_depot") || id.Contains("rocket_depot")) { if (ApplyBlockStats(d, 18f, 110f, 4f)) changed = true; }
-                else if (id.Contains("power_conduit")) { if (ApplyBlockStats(d, 10f, 130f, 8f)) changed = true; }
+                else if (id.Contains("power_conduit")) { if (ApplyBlockStats(d, 18f, 180f, 10f)) changed = true; }
                 else if (id.Contains("energy_hub")) { if (ApplyBlockStats(d, 14f, 130f, 10f)) changed = true; }
                 else if (id.Contains("upgrade_energy")) { if (ApplyBlockStats(d, 16f, 105f, 6f)) changed = true; }
                 else if (id.Contains("gyro_small")) { if (ApplyBlockStats(d, 20f, 160f, 10f)) changed = true; }
@@ -1507,6 +1636,9 @@ namespace VoxelStarship.EditorTools
             if (id.Contains("upgrade_shield_regen")) return VisualProfile.ShieldUpgradeRegen;
             if (id.Contains("upgrade_shield_resist")) return VisualProfile.ShieldUpgradeResist;
             if (id.Contains("upgrade_shield_reboot")) return VisualProfile.ShieldUpgradeReboot;
+            if (id.Contains("cargo_bay") || def.IsCargoBay) return VisualProfile.EnergyHub;
+            if (id.Contains("cargo_conveyor")) return VisualProfile.AmmoConveyor;
+            if (id.Contains("cargo_hold")) return VisualProfile.AmmoDepot;
             if (id.Contains("fuel_pipe")) return VisualProfile.AmmoConveyor;
             if (id.Contains("fuel_depot")) return VisualProfile.AmmoDepot;
             if (id.Contains("dreadnought_railgun")) return VisualProfile.TurretArtillery;

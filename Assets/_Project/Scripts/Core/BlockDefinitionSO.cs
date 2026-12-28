@@ -66,8 +66,10 @@ namespace VoxelStarship.Core
         [Header("Ammunition Logistics (Shells vs Rockets)")]
         [Tooltip("Munition type stored by this depot, carried by this conveyor, or consumed by this weapon.")]
         public AmmoKind AmmoType = AmmoKind.None;
-        [Tooltip("If true, this fragile non-volatile block links matching Ammo Depots to matching Weapons.")]
+        [Tooltip("If true, this fragile non-volatile block links matching Ammo/Fuel/Cargo Depots to consumers.")]
         public bool IsAmmoConveyor = false;
+        [Tooltip("If true, this exterior hangar/construction bay provides exterior space access for linked Cargo Holds.")]
+        public bool IsCargoBay = false;
 
         [Header("Command & Control")]
         [Tooltip("Command Points provided by Cockpits and Command Bridges.")]
@@ -111,6 +113,9 @@ namespace VoxelStarship.Core
 
         [Tooltip("Turrets require clearance above (+Y local) for unobstructed firing arcs.")]
         public bool RequiresClearTop = false;
+
+        [Tooltip("Exterior Cargo / Construction Bays require unobstructed space directly in front (+Z local) for drone/cargo launch.")]
+        public bool RequiresClearFront = false;
 
         [Tooltip("Reactors and Ammo Depots generate internal critical hitboxes that can chain-detonate.")]
         public bool IsVolatile = false;

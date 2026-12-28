@@ -115,6 +115,56 @@ namespace VoxelStarship.Tests
             Assert.AreEqual(1f, okRes.GetBlockEfficiency(2), 0.001f);
         }
 
+        [Test]
+        public void PowerNetwork_SplitsLargeLoadAcrossParallelMultiLineConduits()
+        {
+            // Large Capital Reactor (2x1x1 cells: (0,0,0) and (0,0,1)) feeding a 3,600 MW consumer (2x1x1 cells: (3,0,0) and (3,0,1))
+            // via TWO parallel 2,500 MW Power Conduit lines (line A at z=0: x=1,2; line B at z=1: x=1,2).
+            BlockDefinitionSO reactor = MakeBlock("capital_reactor", BlockCategory.Reactor);
+            reactor.PowerGeneration = 10000f;
+
+            BlockDefinitionSO conduit = MakeBlock("power_conduit_1x1x1", BlockCategory.PowerConduit);
+            conduit.BuiltInPowerTransferCapacity = 2500f;
+
+            BlockDefinitionSO hugeConsumer = MakeBlock("super_consumer", BlockCategory.Weapon);
+            hugeConsumer.PowerConsumption = 3600f;
+
+            var nodes = new List<PowerBlockNode>
+            {
+                new PowerBlockNode
+                {
+                    BlockIndex = 0,
+                    Definition = reactor,
+                    OccupiedCells = new[] { new Vector3Int(0, 0, 0), new Vector3Int(0, 0, 1) },
+                    EffectivePowerGeneration = 10000f
+                },
+                // Parallel Conduit Line A (z = 0)
+                new PowerBlockNode { BlockIndex = 1, Definition = conduit, OccupiedCells = new[] { new Vector3Int(1, 0, 0) } },
+                new PowerBlockNode { BlockIndex = 2, Definition = conduit, OccupiedCells = new[] { new Vector3Int(2, 0, 0) } },
+                // Parallel Conduit Line B (z = 1)
+                new PowerBlockNode { BlockIndex = 3, Definition = conduit, OccupiedCells = new[] { new Vector3Int(1, 0, 1) } },
+                new PowerBlockNode { BlockIndex = 4, Definition = conduit, OccupiedCells = new[] { new Vector3Int(2, 0, 1) } },
+                new PowerBlockNode
+                {
+                    BlockIndex = 5,
+                    Definition = hugeConsumer,
+                    OccupiedCells = new[] { new Vector3Int(3, 0, 0), new Vector3Int(3, 0, 1) },
+                    PowerDemand = 3600f
+                }
+            };
+
+            PowerNetworkResult res = PowerNetworkSolver.Solve(nodes, null);
+
+            Assert.AreEqual(0, res.OverloadedCells.Count, "3600 MW split across two 2500 MW parallel conduits must NOT overload.");
+            Assert.AreEqual(1f, res.GetBlockEfficiency(5), 0.001f, "Consumer must receive 100% power efficiency via parallel conduits.");
+            // Both parallel lines must carry load (2500 MW on first line, 1100 MW on second line)
+            float flowA = res.CellFlowMW[new Vector3Int(1, 0, 0)];
+            float flowB = res.CellFlowMW[new Vector3Int(1, 0, 1)];
+            Assert.AreEqual(3600f, flowA + flowB, 0.5f, "Total flow across both parallel lines must equal 3600 MW.");
+            Assert.Greater(flowA, 1000f);
+            Assert.Greater(flowB, 1000f);
+        }
+
         // =========================================================================
         // AMMO & REACTOR FUEL LOGISTICS + VISUAL LINKS
         // =========================================================================
@@ -323,6 +373,39 @@ namespace VoxelStarship.Tests
             WeaponLogisticsResult tRes = WeaponLogisticsSolver.Solve(tNodes);
             float thrustFlatGain = capEngine.ThrustForce * (tRes.GetThrusterUpgradeModifiers(2).ThrustMultiplier - 1f);
             Assert.AreEqual(140f, thrustFlatGain, 0.5f, "Thruster Afterburner must cap at +140 kN on Capital Engine.");
+        }
+
+        [Test]
+        public void CargoNetwork_LinksHoldViaConveyorToExteriorBay_AndFlagsUnlinkedHolds()
+        {
+            BlockDefinitionSO hold = MakeBlock("cargo_hold_2x2x2", BlockCategory.Utility);
+            hold.AmmoType = AmmoKind.Cargo;
+            hold.AmmoCapacity = 2400f;
+
+            BlockDefinitionSO conveyor = MakeBlock("cargo_conveyor_1x1x1", BlockCategory.Utility);
+            conveyor.AmmoType = AmmoKind.Cargo;
+            conveyor.IsAmmoConveyor = true;
+
+            BlockDefinitionSO bay = MakeBlock("cargo_bay_exterior_2x2x2", BlockCategory.Utility);
+            bay.AmmoType = AmmoKind.Cargo;
+            bay.IsCargoBay = true;
+
+            // 1. Hold (0) <-> Conveyor (1) <-> Exterior Cargo Bay (2) + isolated Unlinked Hold (3)
+            var nodes = new List<LogisticsBlockNode>
+            {
+                new LogisticsBlockNode { BlockIndex = 0, Definition = hold, OccupiedCells = new[] { new Vector3Int(0, 0, 0) }, PowerEfficiency = 1f },
+                new LogisticsBlockNode { BlockIndex = 1, Definition = conveyor, OccupiedCells = new[] { new Vector3Int(1, 0, 0) }, PowerEfficiency = 1f },
+                new LogisticsBlockNode { BlockIndex = 2, Definition = bay, OccupiedCells = new[] { new Vector3Int(2, 0, 0) }, PowerEfficiency = 1f },
+                new LogisticsBlockNode { BlockIndex = 3, Definition = hold, OccupiedCells = new[] { new Vector3Int(10, 0, 0) }, PowerEfficiency = 1f }
+            };
+
+            WeaponLogisticsResult res = WeaponLogisticsSolver.Solve(nodes);
+            Assert.IsTrue(res.CargoBayToCluster.ContainsKey(2), "Exterior Cargo Bay must link to Cargo Hold cluster.");
+            Assert.AreEqual(2400f, res.CargoBayToCluster[2].TotalCapacity, 0.01f);
+            Assert.IsTrue(res.LinkedCargoHoldIndices.Contains(0), "Connected Cargo Hold must be in LinkedCargoHoldIndices.");
+            Assert.IsTrue(res.UnlinkedCargoHoldIndices.Contains(3), "Isolated Cargo Hold must be flagged as Unlinked.");
+            Assert.IsFalse(res.UnfedCargoBayIndices.Contains(2));
+            Assert.IsTrue(res.ActiveLogisticsLinks.Exists(l => l.Kind == AmmoKind.Cargo), "Cargo network must emit visual Cargo LogisticsLink beams.");
         }
     }
 }

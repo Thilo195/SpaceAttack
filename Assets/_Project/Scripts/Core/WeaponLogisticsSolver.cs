@@ -124,9 +124,14 @@ namespace VoxelStarship.Core
         public readonly List<AmmoClusterInfo> AmmoClusters = new();
         public readonly Dictionary<int, AmmoClusterInfo> WeaponToAmmoCluster = new();
         public readonly Dictionary<int, AmmoClusterInfo> ReactorToFuelCluster = new();
+        public readonly Dictionary<int, AmmoClusterInfo> CargoBayToCluster = new();
+        public readonly Dictionary<int, List<AmmoClusterInfo>> CargoBayToAllClusters = new();
         public readonly Dictionary<int, AmmoClusterInfo> DepotToAmmoCluster = new();
         public readonly HashSet<int> UnfedAmmoWeaponIndices = new();
         public readonly HashSet<int> UnfedReactorIndices = new();
+        public readonly HashSet<int> UnfedCargoBayIndices = new();
+        public readonly HashSet<int> LinkedCargoHoldIndices = new();
+        public readonly HashSet<int> UnlinkedCargoHoldIndices = new();
         public readonly Dictionary<int, WeaponUpgradeModifiers> WeaponUpgrades = new();
         public readonly Dictionary<int, ShieldUpgradeModifiers> ShieldUpgrades = new();
         public readonly Dictionary<int, ThrusterUpgradeModifiers> ThrusterUpgrades = new();
@@ -199,6 +204,7 @@ namespace VoxelStarship.Core
             if (def.Category == BlockCategory.AmmoDepot || def.AmmoCapacity > 0f || def.IsAmmoConveyor)
             {
                 string id = (def.BlockId ?? string.Empty).ToLowerInvariant();
+                if (id.Contains("cargo")) return AmmoKind.Cargo;
                 if (id.Contains("fuel")) return AmmoKind.Fuel;
                 return (id.Contains("rocket") || id.Contains("missile")) ? AmmoKind.Rockets : AmmoKind.Shells;
             }
@@ -229,6 +235,7 @@ namespace VoxelStarship.Core
             SolveAmmoNetworks(nodes, cellToNode, AmmoKind.Shells, result);
             SolveAmmoNetworks(nodes, cellToNode, AmmoKind.Rockets, result);
             SolveAmmoNetworks(nodes, cellToNode, AmmoKind.Fuel, result);
+            SolveAmmoNetworks(nodes, cellToNode, AmmoKind.Cargo, result);
             SolveEnergyWeaponMultistructures(nodes, cellToNode, result);
             SolveShieldMultistructures(nodes, cellToNode, result);
             SolveThrusterMultistructures(nodes, cellToNode, result);
@@ -520,17 +527,23 @@ namespace VoxelStarship.Core
                 }
             }
 
-            // 2. Connect every matching consumer (Physical Weapon for Shells/Rockets, Reactor for Fuel) to adjacent Depot/Pipe cluster
+            // 2. Connect every matching consumer (Physical Weapon for Shells/Rockets, Reactor for Fuel, Exterior Cargo Bay for Cargo)
+            var activeCargoClusters = new HashSet<AmmoClusterInfo>();
             for (int i = 0; i < nodes.Count; i++)
             {
                 LogisticsBlockNode cNode = nodes[i];
-                bool isConsumer = kind == AmmoKind.Fuel
-                    ? (cNode.Definition != null && cNode.Definition.Category == BlockCategory.Reactor && cNode.Definition.PowerGeneration > 0.01f)
-                    : (ResolveWeaponAmmoKind(cNode.Definition) == kind);
+                bool isConsumer;
+                if (kind == AmmoKind.Fuel)
+                    isConsumer = cNode.Definition != null && cNode.Definition.Category == BlockCategory.Reactor && cNode.Definition.PowerGeneration > 0.01f;
+                else if (kind == AmmoKind.Cargo)
+                    isConsumer = cNode.Definition != null && cNode.Definition.IsCargoBay;
+                else
+                    isConsumer = ResolveWeaponAmmoKind(cNode.Definition) == kind;
 
                 if (!isConsumer) continue;
 
                 AmmoClusterInfo bestCluster = null;
+                List<AmmoClusterInfo> allTouchingCargo = kind == AmmoKind.Cargo ? new List<AmmoClusterInfo>(2) : null;
                 for (int c = 0; c < cNode.OccupiedCells.Length; c++)
                 {
                     Vector3Int cell = cNode.OccupiedCells[c];
@@ -540,6 +553,11 @@ namespace VoxelStarship.Core
                         if (nodeToCluster.TryGetValue(nbIdx, out AmmoClusterInfo cand) && cand.TotalCapacity > 0f)
                         {
                             AddLogisticsEdge(nodes[nbIdx].BlockIndex, cNode.BlockIndex);
+                            if (kind == AmmoKind.Cargo)
+                            {
+                                activeCargoClusters.Add(cand);
+                                if (!allTouchingCargo.Contains(cand)) allTouchingCargo.Add(cand);
+                            }
                             if (bestCluster == null || cand.TotalCapacity > bestCluster.TotalCapacity)
                                 bestCluster = cand;
                         }
@@ -551,6 +569,11 @@ namespace VoxelStarship.Core
                     bestCluster.WeaponBlockIndices.Add(cNode.BlockIndex);
                     if (kind == AmmoKind.Fuel)
                         result.ReactorToFuelCluster[cNode.BlockIndex] = bestCluster;
+                    else if (kind == AmmoKind.Cargo)
+                    {
+                        result.CargoBayToCluster[cNode.BlockIndex] = bestCluster;
+                        result.CargoBayToAllClusters[cNode.BlockIndex] = allTouchingCargo;
+                    }
                     else
                         result.WeaponToAmmoCluster[cNode.BlockIndex] = bestCluster;
                 }
@@ -558,8 +581,26 @@ namespace VoxelStarship.Core
                 {
                     if (kind == AmmoKind.Fuel)
                         result.UnfedReactorIndices.Add(cNode.BlockIndex);
+                    else if (kind == AmmoKind.Cargo)
+                        result.UnfedCargoBayIndices.Add(cNode.BlockIndex);
                     else
                         result.UnfedAmmoWeaponIndices.Add(cNode.BlockIndex);
+                }
+            }
+
+            // 3. For Cargo Holds: mark holds linked to an Exterior Cargo Bay vs. isolated/unlinked holds (0 usable capacity!)
+            if (kind == AmmoKind.Cargo)
+            {
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    BlockDefinitionSO d = nodes[i].Definition;
+                    if (d == null || d.AmmoCapacity <= 0.01f || ResolveDepotOrConveyorKind(d) != AmmoKind.Cargo)
+                        continue;
+
+                    if (nodeToCluster.TryGetValue(i, out AmmoClusterInfo cluster) && activeCargoClusters.Contains(cluster))
+                        result.LinkedCargoHoldIndices.Add(nodes[i].BlockIndex);
+                    else
+                        result.UnlinkedCargoHoldIndices.Add(nodes[i].BlockIndex);
                 }
             }
         }

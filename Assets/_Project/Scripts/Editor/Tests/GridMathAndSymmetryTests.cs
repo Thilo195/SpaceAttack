@@ -115,6 +115,14 @@ namespace VoxelStarship.Tests
             Assert.AreEqual(9, feedCells.Length, "3x4x3 gun with HasGunBase should only feed through its 3x1x3 bottom base.");
             foreach (Vector3Int c in feedCells)
                 Assert.AreEqual(0, c.y);
+
+            BlockDefinitionSO largeReactor = MakeDef("reactor_3x3x3", new Vector3Int(3, 3, 3), BlockCategory.Reactor);
+            Vector3Int[] rAll = GridMath.GetOccupiedCellsArray(Vector3Int.zero, largeReactor.Dimensions, Int3.Zero);
+            Vector3Int[] rFeed = GridMath.GetFeedPortCells(Vector3Int.zero, largeReactor, Int3.Zero, rAll);
+            Assert.AreEqual(27, rAll.Length);
+            Assert.AreEqual(9, rFeed.Length, "Large sphere reactor must only connect cables/conduits/fuel on its flat y==0 basement.");
+            foreach (Vector3Int c in rFeed)
+                Assert.AreEqual(0, c.y);
         }
 
         [Test]

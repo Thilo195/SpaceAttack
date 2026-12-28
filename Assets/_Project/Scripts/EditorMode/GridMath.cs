@@ -78,13 +78,14 @@ namespace VoxelStarship.EditorMode
         }
 
         /// <summary>
-        /// For turreted weapons with a Gun Base (HasGunBase == true), returns only the lower local y == 0
-        /// base layer cells where power cables, ammo conveyors, and energy hubs connect.
+        /// For turreted weapons with a Gun Base (HasGunBase == true) and large sphere-on-platform Reactors,
+        /// returns only the lower local y == 0 flat basement layer cells where power cables, conduits,
+        /// fuel pipes, ammo conveyors, and hubs connect.
         /// For all other blocks, returns the full occupied cells array.
         /// </summary>
         public static Vector3Int[] GetFeedPortCells(Vector3Int origin, BlockDefinitionSO def, Int3 rotation, Vector3Int[] fullCells)
         {
-            if (def != null && def.HasGunBase && def.Dimensions.y > 1)
+            if (def != null && def.Dimensions.y > 1 && (def.HasGunBase || ProceduralBlockMesh.IsLargeSphereReactor(def)))
             {
                 return GetOccupiedCellsArray(origin, new Vector3Int(def.Dimensions.x, 1, def.Dimensions.z), rotation);
             }

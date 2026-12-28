@@ -116,7 +116,7 @@ namespace VoxelStarship.Core
                         result.HeavyConduitCells.Add(cell);
                         float busCap = n.Definition.BuiltInPowerTransferCapacity > 0.01f
                             ? n.Definition.BuiltInPowerTransferCapacity
-                            : 600f;
+                            : 2500f;
                         cap = Mathf.Max(cap, busCap);
                     }
 
@@ -135,10 +135,8 @@ namespace VoxelStarship.Core
                 }
             }
 
-            // 2. Multi-source BFS outward from all Generator cells across Conductive cells
-            // Prioritize higher-capacity conduits slightly by using a simple BFS tree (shortest hops from nearest reactor)
-            var parentMap = new Dictionary<Vector3Int, Vector3Int>();
-            var hasParent = new HashSet<Vector3Int>();
+            // 2. Multi-source BFS outward from all Generator cells to compute reachability & CellDepth
+            var baseParentMap = new Dictionary<Vector3Int, Vector3Int>();
             var queue = new Queue<Vector3Int>();
 
             foreach (Vector3Int genCell in result.GeneratorCells)
@@ -159,68 +157,139 @@ namespace VoxelStarship.Core
                     if (result.CellDepth.ContainsKey(neighbor)) continue;
 
                     result.CellDepth[neighbor] = nextDepth;
-                    parentMap[neighbor] = current;
-                    hasParent.Add(neighbor);
+                    baseParentMap[neighbor] = current;
                     queue.Enqueue(neighbor);
                 }
             }
 
-            // 3. Connect Consumers to nearest powered conductive cell and accumulate MW flow upstream
-            var consumerFeedMap = new Dictionary<int, (Vector3Int feedCell, Vector3Int consumerCell, bool isDirect)>();
+            // 3. Multi-path capacitated flow routing (splits large loads across parallel adjacent cables/conduits!)
+            var remainingCap = new Dictionary<Vector3Int, float>(conductiveCapacity.Count);
+            foreach (var kvp in conductiveCapacity)
+            {
+                remainingCap[kvp.Key] = result.GeneratorCells.Contains(kvp.Key) ? float.PositiveInfinity : kvp.Value;
+            }
+
+            var edgeFlow = new Dictionary<(Vector3Int from, Vector3Int to), float>();
             var consumerEdges = new List<(Vector3Int from, Vector3Int to, int depth, float demand)>();
+            var consumerDelivered = new Dictionary<int, (float delivered, float demand)>();
+
+            // Reusable scratch collections for per-consumer shortest-augmenting-path BFS
+            var bfsParent = new Dictionary<Vector3Int, Vector3Int>();
+            var bfsVisited = new HashSet<Vector3Int>();
+            var bfsQueue = new Queue<Vector3Int>();
+
+            bool TryFindSupplyPath(
+                HashSet<Vector3Int> targetFeedCells,
+                bool respectCapacity,
+                out Vector3Int hitFeedCell,
+                out List<Vector3Int> pathFromGenToFeed)
+            {
+                hitFeedCell = default;
+                pathFromGenToFeed = null;
+
+                bfsParent.Clear();
+                bfsVisited.Clear();
+                bfsQueue.Clear();
+
+                foreach (Vector3Int genCell in result.GeneratorCells)
+                {
+                    if (targetFeedCells.Contains(genCell))
+                    {
+                        hitFeedCell = genCell;
+                        pathFromGenToFeed = new List<Vector3Int> { genCell };
+                        return true;
+                    }
+                    bfsVisited.Add(genCell);
+                    bfsQueue.Enqueue(genCell);
+                }
+
+                while (bfsQueue.Count > 0)
+                {
+                    Vector3Int cur = bfsQueue.Dequeue();
+                    for (int d = 0; d < CardinalDirs.Length; d++)
+                    {
+                        Vector3Int nb = cur + CardinalDirs[d];
+                        if (!conductiveCapacity.ContainsKey(nb)) continue;
+                        if (bfsVisited.Contains(nb)) continue;
+                        if (respectCapacity && remainingCap[nb] <= 0.01f) continue;
+
+                        bfsVisited.Add(nb);
+                        bfsParent[nb] = cur;
+
+                        if (targetFeedCells.Contains(nb))
+                        {
+                            hitFeedCell = nb;
+                            pathFromGenToFeed = new List<Vector3Int>();
+                            Vector3Int trace = nb;
+                            int guard = 0;
+                            while (guard++ < 4096)
+                            {
+                                pathFromGenToFeed.Add(trace);
+                                if (!bfsParent.TryGetValue(trace, out Vector3Int prev)) break;
+                                trace = prev;
+                            }
+                            pathFromGenToFeed.Reverse();
+                            return true;
+                        }
+
+                        bfsQueue.Enqueue(nb);
+                    }
+                }
+
+                return false;
+            }
+
+            void PushFlowAlongPath(List<Vector3Int> path, float amount, bool consumeCapacity)
+            {
+                for (int p = 0; p < path.Count; p++)
+                {
+                    Vector3Int cell = path[p];
+                    if (result.CellFlowMW.ContainsKey(cell))
+                        result.CellFlowMW[cell] += amount;
+
+                    if (consumeCapacity && !result.GeneratorCells.Contains(cell))
+                        remainingCap[cell] = Mathf.Max(0f, remainingCap[cell] - amount);
+
+                    if (p > 0)
+                    {
+                        var edgeKey = (path[p - 1], cell);
+                        edgeFlow.TryGetValue(edgeKey, out float prevFlow);
+                        edgeFlow[edgeKey] = prevFlow + amount;
+                    }
+                }
+            }
 
             for (int i = 0; i < nodes.Count; i++)
             {
                 PowerBlockNode n = nodes[i];
                 if (n.PowerDemand <= 0.01f || n.OccupiedCells == null) continue;
 
-                // Find lowest-depth conductive cell that either overlaps this consumer or is cardinally adjacent
-                int bestDepth = int.MaxValue;
-                float bestCap = -1f;
-                Vector3Int bestFeedCell = default;
-                Vector3Int bestConsumerCell = default;
-                bool found = false;
-                bool isInside = false;
+                // Collect ALL reachable conductive feed cells touching or inside this consumer
+                var feedCellToConsumerCell = new Dictionary<Vector3Int, (Vector3Int consumerCell, bool isInside)>();
+                var feedSet = new HashSet<Vector3Int>();
 
                 for (int c = 0; c < n.OccupiedCells.Length; c++)
                 {
                     Vector3Int cell = n.OccupiedCells[c];
 
-                    // Direct cable/generator inside the consumer's own cell
-                    if (result.CellDepth.TryGetValue(cell, out int selfDepth))
+                    if (result.CellDepth.ContainsKey(cell))
                     {
-                        float cap = conductiveCapacity[cell];
-                        if (selfDepth < bestDepth || (selfDepth == bestDepth && cap > bestCap))
-                        {
-                            bestDepth = selfDepth;
-                            bestCap = cap;
-                            bestFeedCell = cell;
-                            bestConsumerCell = cell;
-                            found = true;
-                            isInside = true;
-                        }
+                        feedSet.Add(cell);
+                        feedCellToConsumerCell[cell] = (cell, true);
                     }
 
-                    // Adjacent conductive cell
                     for (int d = 0; d < CardinalDirs.Length; d++)
                     {
                         Vector3Int adj = cell + CardinalDirs[d];
-                        if (!result.CellDepth.TryGetValue(adj, out int adjDepth)) continue;
-
-                        float cap = conductiveCapacity[adj];
-                        if (adjDepth < bestDepth || (adjDepth == bestDepth && cap > bestCap))
+                        if (!result.CellDepth.ContainsKey(adj)) continue;
+                        if (feedSet.Add(adj))
                         {
-                            bestDepth = adjDepth;
-                            bestCap = cap;
-                            bestFeedCell = adj;
-                            bestConsumerCell = cell;
-                            found = true;
-                            isInside = false;
+                            feedCellToConsumerCell[adj] = (cell, false);
                         }
                     }
                 }
 
-                if (!found)
+                if (feedSet.Count == 0)
                 {
                     result.UnpoweredBlockIndices.Add(n.BlockIndex);
                     result.BlockPowerEfficiency[n.BlockIndex] = 0f;
@@ -229,26 +298,56 @@ namespace VoxelStarship.Core
 
                 result.PoweredBlockIndices.Add(n.BlockIndex);
                 result.ConnectedPowerDemand += n.PowerDemand;
-                consumerFeedMap[n.BlockIndex] = (bestFeedCell, bestConsumerCell, isInside);
 
-                if (!isInside)
-                {
-                    consumerEdges.Add((bestFeedCell, bestConsumerCell, bestDepth + 1, n.PowerDemand));
-                }
+                float remainingDemand = n.PowerDemand;
+                float delivered = 0f;
+                var feedUsed = new Dictionary<Vector3Int, float>();
 
-                // Accumulate demand back along the BFS supply tree to the generator root
-                Vector3Int cursor = bestFeedCell;
-                int safety = 0;
-                while (safety++ < 4096)
+                // Augment flow across as many parallel unsaturated cable/conduit paths as needed
+                int augmentGuard = 0;
+                while (remainingDemand > 0.01f && augmentGuard++ < 64)
                 {
-                    if (result.CellFlowMW.ContainsKey(cursor))
+                    if (!TryFindSupplyPath(feedSet, respectCapacity: true, out Vector3Int hitFeed, out List<Vector3Int> path))
+                        break;
+
+                    float bottleneck = remainingDemand;
+                    for (int p = 0; p < path.Count; p++)
                     {
-                        result.CellFlowMW[cursor] += n.PowerDemand;
+                        if (!result.GeneratorCells.Contains(path[p]))
+                            bottleneck = Mathf.Min(bottleneck, remainingCap[path[p]]);
                     }
 
-                    if (!hasParent.Contains(cursor)) break;
-                    cursor = parentMap[cursor];
+                    if (bottleneck <= 0.001f) break;
+
+                    PushFlowAlongPath(path, bottleneck, consumeCapacity: true);
+                    remainingDemand -= bottleneck;
+                    delivered += bottleneck;
+                    feedUsed.TryGetValue(hitFeed, out float prevFeed);
+                    feedUsed[hitFeed] = prevFeed + bottleneck;
                 }
+
+                // If parallel trunk is genuinely saturated, push overflow along shortest path so overload markers show cleanly
+                if (remainingDemand > 0.01f)
+                {
+                    if (TryFindSupplyPath(feedSet, respectCapacity: false, out Vector3Int overflowFeed, out List<Vector3Int> overflowPath))
+                    {
+                        PushFlowAlongPath(overflowPath, remainingDemand, consumeCapacity: false);
+                        feedUsed.TryGetValue(overflowFeed, out float prevFeed);
+                        feedUsed[overflowFeed] = prevFeed + remainingDemand;
+                    }
+                }
+
+                foreach (var kvp in feedUsed)
+                {
+                    var info = feedCellToConsumerCell[kvp.Key];
+                    if (!info.isInside)
+                    {
+                        int feedDepth = result.CellDepth.TryGetValue(kvp.Key, out int fd) ? fd : 0;
+                        consumerEdges.Add((kvp.Key, info.consumerCell, feedDepth + 1, kvp.Value));
+                    }
+                }
+
+                consumerDelivered[n.BlockIndex] = (delivered, n.PowerDemand);
             }
 
             // 4. Identify overloaded cable/conduit cells
@@ -269,36 +368,42 @@ namespace VoxelStarship.Core
                 }
             }
 
-            // 5. Compute per-block power efficiency (global supply ratio * tightest cable bottleneck on its path)
-            foreach (var kvp in consumerFeedMap)
+            // 5. Compute per-block power efficiency (delivered fraction across parallel paths * global supply ratio)
+            foreach (var kvp in consumerDelivered)
             {
                 int blockIdx = kvp.Key;
-                Vector3Int cursor = kvp.Value.feedCell;
-                float pathEff = 1f;
-                int safety = 0;
-
-                while (safety++ < 4096)
-                {
-                    if (!result.GeneratorCells.Contains(cursor)
-                        && result.CellFlowMW.TryGetValue(cursor, out float flow)
-                        && result.CellCapacityMW.TryGetValue(cursor, out float cap)
-                        && flow > cap + 0.01f)
-                    {
-                        pathEff = Mathf.Min(pathEff, cap / flow);
-                    }
-
-                    if (!hasParent.Contains(cursor)) break;
-                    cursor = parentMap[cursor];
-                }
-
+                float pathEff = kvp.Value.demand > 0.01f ? Mathf.Clamp01(kvp.Value.delivered / kvp.Value.demand) : 1f;
                 result.BlockPowerEfficiency[blockIdx] = Mathf.Clamp01(pathEff * result.GlobalSupplyRatio);
             }
 
-            // 6. Build FlowEdges for Editor visualization & animated power pulses
-            foreach (var kvp in parentMap)
+            // 6. Build FlowEdges for Editor visualization & animated power pulses (includes all active parallel lines!)
+            var emittedEdges = new HashSet<(Vector3Int, Vector3Int)>();
+            foreach (var kvp in edgeFlow)
+            {
+                Vector3Int from = kvp.Key.from;
+                Vector3Int to = kvp.Key.to;
+                emittedEdges.Add((from, to));
+                result.CellCableTier.TryGetValue(to, out CableTier tier);
+
+                result.FlowEdges.Add(new PowerFlowEdge
+                {
+                    FromCell = from,
+                    ToCell = to,
+                    Depth = result.CellDepth.TryGetValue(to, out int d) ? d : 1,
+                    FlowMW = kvp.Value,
+                    CapacityMW = result.CellCapacityMW.TryGetValue(to, out float c) ? c : 0f,
+                    EmbeddedTier = tier,
+                    IsHeavyConduit = result.HeavyConduitCells.Contains(to),
+                    IsConsumerFeed = false
+                });
+            }
+
+            // Also include idle reachable cable branches (0 MW) so the full power grid remains visible in Power X-Ray
+            foreach (var kvp in baseParentMap)
             {
                 Vector3Int to = kvp.Key;
                 Vector3Int from = kvp.Value;
+                if (emittedEdges.Contains((from, to)) || emittedEdges.Contains((to, from))) continue;
                 result.CellCableTier.TryGetValue(to, out CableTier tier);
 
                 result.FlowEdges.Add(new PowerFlowEdge
