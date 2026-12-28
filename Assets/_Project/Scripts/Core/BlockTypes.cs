@@ -36,7 +36,8 @@ namespace VoxelStarship.Core
     {
         None = 0,
         Shells = 1,
-        Rockets = 2
+        Rockets = 2,
+        Fuel = 3
     }
 
     /// <summary>
@@ -76,6 +77,14 @@ namespace VoxelStarship.Core
         RampUpSpeed = 2,
         Efficiency = 3,
         VectorTorque = 4
+    }
+
+    public enum ReactorUpgradeStat
+    {
+        None = 0,
+        PowerOutput = 1,
+        HeatCooling = 2,
+        Containment = 3
     }
 
     /// <summary>

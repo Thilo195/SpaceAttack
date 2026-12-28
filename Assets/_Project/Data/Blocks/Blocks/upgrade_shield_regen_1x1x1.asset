@@ -14,9 +14,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VoxelStarship.Core.BlockDefinitionSO
   BlockId: upgrade_shield_regen_1x1x1
   DisplayName: Shield Recharge Coil (+40% Regen)
-  Category: 5
+  Category: 8
   Icon: {fileID: 0}
   Dimensions: {x: 1, y: 1, z: 1}
+  SlopeShape: 0
   EditorPrefab: {fileID: 0}
   StaticMesh: {fileID: 0}
   Material: {fileID: 2100000, guid: a719f4202667b7d4eadc757cd9b7a2b6, type: 2}
@@ -35,17 +36,21 @@ MonoBehaviour:
   HeatGeneration: 12
   HeatDissipation: 0
   ThrustForce: 0
+  ThrusterRampUpSeconds: 0.65
   GyroTorque: 0
   AmmoCapacity: 0
   AmmoType: 0
   IsAmmoConveyor: 0
   CommandPointGeneration: 0
-  CommandPointCost: 3
+  CommandPointCost: 0
   IsMultistructureHub: 0
   UpgradeTarget: 1
   UpgradeStat: 0
   ShieldUpgradeStat: 2
+  ThrusterUpgradeStat: 0
+  ReactorUpgradeStat: 0
   UpgradeBonusValue: 0.4
+  UpgradeMaxFlatGain: 20
   UpgradeShotPowerMultiplier: 0
   WeaponDefinition: {fileID: 0}
   HasGunBase: 0

@@ -90,7 +90,9 @@ namespace VoxelStarship.Compiler
                 var voxelGrid = _ownerShip.GetComponent<ShipVoxelDamageGrid>();
                 if (voxelGrid != null)
                 {
-                    float collateralDmg = (ClusterType == VolatileClusterType.Reactor ? 460f : 380f) * Mathf.Max(1f, Mathf.Sqrt(BlockCount));
+                    float collateralDmg = ClusterType == VolatileClusterType.Reactor
+                        ? 950f * Mathf.Max(1f, Mathf.Pow(BlockCount, 0.42f))
+                        : 380f * Mathf.Max(1f, Mathf.Sqrt(BlockCount));
                     voxelGrid.ApplyInternalBlast(transform.position, ExplosionRadius, collateralDmg, _ownerShip);
                 }
             }

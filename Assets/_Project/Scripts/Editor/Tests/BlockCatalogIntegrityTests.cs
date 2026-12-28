@@ -1,0 +1,195 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using VoxelStarship.Core;
+
+namespace VoxelStarship.Tests
+{
+    [TestFixture]
+    public class BlockCatalogIntegrityTests
+    {
+        private const string CatalogPath = "Assets/_Project/Data/Catalog/BlockCatalog.asset";
+        private BlockCatalogSO _catalog;
+
+        [OneTimeSetUp]
+        public void LoadCatalog()
+        {
+            _catalog = AssetDatabase.LoadAssetAtPath<BlockCatalogSO>(CatalogPath);
+            Assert.IsNotNull(_catalog, $"BlockCatalog.asset must exist at '{CatalogPath}'.");
+            _catalog.InitializeLookup();
+        }
+
+        [Test]
+        public void Catalog_HasNoNullOrDuplicateBlockIds()
+        {
+            Assert.Greater(_catalog.AllBlocks.Count, 20, "Catalog should contain the full block roster.");
+
+            var seenIds = new HashSet<string>();
+            for (int i = 0; i < _catalog.AllBlocks.Count; i++)
+            {
+                BlockDefinitionSO def = _catalog.AllBlocks[i];
+                Assert.IsNotNull(def, $"Catalog entry at index {i} is null.");
+                Assert.IsFalse(string.IsNullOrWhiteSpace(def.BlockId), $"Block '{def.name}' has an empty BlockId.");
+                Assert.IsTrue(seenIds.Add(def.BlockId), $"Duplicate BlockId '{def.BlockId}' found in BlockCatalog.");
+            }
+        }
+
+        [Test]
+        public void AllBlocks_HaveValidStatsDimensionsAndMaterials()
+        {
+            foreach (BlockDefinitionSO def in _catalog.AllBlocks)
+            {
+                Assert.GreaterOrEqual(def.Dimensions.x, 1, $"{def.BlockId} Dimensions.x must be >= 1");
+                Assert.GreaterOrEqual(def.Dimensions.y, 1, $"{def.BlockId} Dimensions.y must be >= 1");
+                Assert.GreaterOrEqual(def.Dimensions.z, 1, $"{def.BlockId} Dimensions.z must be >= 1");
+                Assert.Greater(def.Mass, 0f, $"{def.BlockId} Mass must be > 0");
+                Assert.Greater(def.MaxHealth, 0f, $"{def.BlockId} MaxHealth must be > 0");
+                Assert.IsNotNull(def.Material, $"{def.BlockId} must have a Material assigned.");
+
+                if (def.Category == BlockCategory.Weapon)
+                {
+                    Assert.IsNotNull(def.WeaponDefinition, $"Weapon block '{def.BlockId}' must reference a WeaponDefinitionSO.");
+                    Assert.Greater(def.WeaponDefinition.Range, 0f, $"{def.BlockId} weapon range must be > 0");
+                    Assert.Greater(def.WeaponDefinition.BaseDamage, 0f, $"{def.BlockId} weapon damage must be > 0");
+                    Assert.Greater(def.WeaponDefinition.FireCooldownSeconds, 0f, $"{def.BlockId} cooldown must be > 0");
+                }
+            }
+        }
+
+        [Test]
+        public void MultiSizeArmorBlocks_ExistAndScaleProportionally()
+        {
+            BlockDefinitionSO a1 = RequireBlock("hull_cube_1x1x1");
+            BlockDefinitionSO a2 = RequireBlock("hull_cube_2x1x1");
+            BlockDefinitionSO a4 = RequireBlock("hull_cube_2x2x1");
+            BlockDefinitionSO a8 = RequireBlock("hull_cube_2x2x2");
+
+            Assert.AreEqual(new Vector3Int(1, 1, 1), a1.Dimensions);
+            Assert.AreEqual(new Vector3Int(2, 1, 1), a2.Dimensions);
+            Assert.AreEqual(new Vector3Int(2, 2, 1), a4.Dimensions);
+            Assert.AreEqual(new Vector3Int(2, 2, 2), a8.Dimensions);
+
+            Assert.AreEqual(a1.Mass * 2f, a2.Mass, 0.01f);
+            Assert.AreEqual(a1.Mass * 4f, a4.Mass, 0.01f);
+            Assert.AreEqual(a1.Mass * 8f, a8.Mass, 0.01f);
+
+            Assert.AreEqual(a1.MaxHealth * 2f, a2.MaxHealth, 0.01f);
+            Assert.AreEqual(a1.MaxHealth * 4f, a4.MaxHealth, 0.01f);
+            Assert.AreEqual(a1.MaxHealth * 8f, a8.MaxHealth, 0.01f);
+        }
+
+        [Test]
+        public void LargeReactors_HaveStrictlyBetterSpaceWeightAndCostEfficiency()
+        {
+            BlockDefinitionSO r1 = RequireBlock("reactor_fusion_1x1x1");
+            BlockDefinitionSO r2 = RequireBlock("reactor_fusion_medium_2x2x2");
+            BlockDefinitionSO r3 = RequireBlock("reactor_fusion_heavy_3x3x3");
+            BlockDefinitionSO r5 = RequireBlock("reactor_fusion_capital_5x5x5");
+
+            BlockDefinitionSO[] tiers = { r1, r2, r3, r5 };
+            for (int i = 0; i < tiers.Length; i++)
+            {
+                Assert.AreEqual(BlockCategory.Reactor, tiers[i].Category, tiers[i].BlockId);
+                Assert.IsTrue(tiers[i].IsVolatile, $"{tiers[i].BlockId} must be volatile.");
+            }
+
+            float MwPerVoxel(BlockDefinitionSO d) => d.PowerGeneration / (d.Dimensions.x * d.Dimensions.y * d.Dimensions.z);
+            float MwPerTon(BlockDefinitionSO d) => d.PowerGeneration / d.Mass;
+            float MwPerResource(BlockDefinitionSO d) => d.PowerGeneration / Mathf.Max(1, d.Cost.Steel + d.Cost.Copper + d.Cost.Titanium + d.Cost.Uranium);
+
+            for (int i = 0; i < tiers.Length - 1; i++)
+            {
+                Assert.Greater(MwPerVoxel(tiers[i + 1]), MwPerVoxel(tiers[i]), $"{tiers[i + 1].BlockId} should have higher MW/voxel than {tiers[i].BlockId}");
+                Assert.Greater(MwPerTon(tiers[i + 1]), MwPerTon(tiers[i]), $"{tiers[i + 1].BlockId} should have higher MW/ton than {tiers[i].BlockId}");
+                Assert.Greater(MwPerResource(tiers[i + 1]), MwPerResource(tiers[i]), $"{tiers[i + 1].BlockId} should have higher MW/cost than {tiers[i].BlockId}");
+            }
+        }
+
+        [Test]
+        public void FuelLogisticsBlocks_ExistWithCorrectKindsAndVolatility()
+        {
+            BlockDefinitionSO tankSmall = RequireBlock("fuel_depot_1x1x1");
+            BlockDefinitionSO tankLarge = RequireBlock("fuel_depot_large_2x2x2");
+            BlockDefinitionSO pipe = RequireBlock("fuel_pipe_1x1x1");
+
+            Assert.AreEqual(AmmoKind.Fuel, WeaponLogisticsSolver.ResolveDepotOrConveyorKind(tankSmall));
+            Assert.AreEqual(AmmoKind.Fuel, WeaponLogisticsSolver.ResolveDepotOrConveyorKind(tankLarge));
+            Assert.AreEqual(AmmoKind.Fuel, WeaponLogisticsSolver.ResolveDepotOrConveyorKind(pipe));
+
+            Assert.IsTrue(tankSmall.IsVolatile);
+            Assert.IsTrue(tankLarge.IsVolatile);
+            Assert.Greater(tankSmall.AmmoCapacity, 0f);
+            Assert.Greater(tankLarge.AmmoCapacity, tankSmall.AmmoCapacity * 8f, "2x2x2 Fuel Silo should have better density than 8x 1x1x1 tanks.");
+
+            Assert.IsTrue(pipe.IsAmmoConveyor);
+            Assert.IsFalse(pipe.IsVolatile, "Fuel pipe should be non-explosive like ammo conveyors.");
+        }
+
+        [Test]
+        public void ScaledUpShieldsThrustersAndWhaleWeapons_ExistWithValidProgression()
+        {
+            BlockDefinitionSO s1 = RequireBlock("shield_gen_1x1x1");
+            BlockDefinitionSO s2 = RequireBlock("shield_dreadnought_2x2x2");
+            BlockDefinitionSO s3 = RequireBlock("shield_titan_3x3x3");
+            BlockDefinitionSO s4 = RequireBlock("shield_citadel_4x4x4");
+
+            Assert.Greater(s3.ShieldCapacity / 27f, s2.ShieldCapacity / 8f);
+            Assert.Greater(s4.ShieldCapacity / 64f, s3.ShieldCapacity / 27f);
+            Assert.Greater(s2.ShieldCapacity, s1.ShieldCapacity);
+
+            BlockDefinitionSO eCap = RequireBlock("engine_capital_3x3x9");
+            BlockDefinitionSO eLev = RequireBlock("engine_leviathan_5x5x12");
+            Assert.Greater(eLev.ThrustForce / eLev.Mass, eCap.ThrustForce / eCap.Mass, "Leviathan drive should have superior thrust-to-weight.");
+            Assert.IsTrue(eLev.RequiresClearBack);
+
+            BlockDefinitionSO heavyLaser = RequireBlock("turret_heavy_laser_2x3x2");
+            BlockDefinitionSO heavyMissile = RequireBlock("turret_heavy_missile_2x2x2");
+            BlockDefinitionSO railgun = RequireBlock("turret_dreadnought_railgun_5x4x5");
+            BlockDefinitionSO novaLance = RequireBlock("laser_spinal_nova_3x3x8");
+
+            Assert.AreEqual(AmmoKind.None, WeaponLogisticsSolver.ResolveWeaponAmmoKind(heavyLaser));
+            Assert.AreEqual(AmmoKind.Rockets, WeaponLogisticsSolver.ResolveWeaponAmmoKind(heavyMissile));
+            Assert.AreEqual(AmmoKind.Shells, WeaponLogisticsSolver.ResolveWeaponAmmoKind(railgun));
+            Assert.AreEqual(AmmoKind.None, WeaponLogisticsSolver.ResolveWeaponAmmoKind(novaLance));
+
+            int railgunTotalCost = railgun.Cost.Steel + railgun.Cost.Copper + railgun.Cost.Titanium + railgun.Cost.Uranium;
+            int novaTotalCost = novaLance.Cost.Steel + novaLance.Cost.Copper + novaLance.Cost.Titanium + novaLance.Cost.Uranium;
+            Assert.Greater(railgunTotalCost, 5000, "Whale-tier Orbital Siege Railgun must carry massive resource cost.");
+            Assert.Greater(novaTotalCost, 5000, "Whale-tier Spinal Nova Lance must carry massive resource cost.");
+        }
+
+        [Test]
+        public void HubsAndUpgrades_NeverMasqueradeAsGeneratorsAndHaveFlatCaps()
+        {
+            foreach (BlockDefinitionSO def in _catalog.AllBlocks)
+            {
+                bool isHubOrUpgrade = def.IsMultistructureHub || def.UpgradeTarget != BlockUpgradeTarget.None;
+                if (!isHubOrUpgrade) continue;
+
+                Assert.AreNotEqual(BlockCategory.Shield, def.Category,
+                    $"Hub/Upgrade '{def.BlockId}' must NOT have Category=Shield (causes solver to treat it as a shield generator!).");
+                Assert.AreNotEqual(BlockCategory.Reactor, def.Category,
+                    $"Hub/Upgrade '{def.BlockId}' must NOT have Category=Reactor.");
+                Assert.AreEqual(0f, def.ShieldCapacity, 0.001f, $"Hub/Upgrade '{def.BlockId}' must have 0 ShieldCapacity.");
+                Assert.AreEqual(0f, def.PowerGeneration, 0.001f, $"Hub/Upgrade '{def.BlockId}' must have 0 PowerGeneration.");
+            }
+
+            // Verify all Reactor upgrade modules exist and carry explicit flat caps
+            Assert.IsTrue(RequireBlock("reactor_hub_1x1x1").IsMultistructureHub);
+            Assert.Greater(WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(RequireBlock("upgrade_reactor_output_1x1x1")), 0f);
+            Assert.Greater(WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(RequireBlock("upgrade_reactor_cooling_1x1x1")), 0f);
+            Assert.Greater(WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(RequireBlock("upgrade_reactor_containment_1x1x1")), 0f);
+            Assert.Greater(WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(RequireBlock("upgrade_shield_capacity_1x1x1")), 0f);
+            Assert.Greater(WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(RequireBlock("upgrade_thruster_boost_1x1x1")), 0f);
+            Assert.Greater(WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(RequireBlock("upgrade_energy_damage_1x1x1")), 0f);
+        }
+
+        private BlockDefinitionSO RequireBlock(string blockId)
+        {
+            BlockDefinitionSO def = _catalog.GetBlockOrNull(blockId);
+            Assert.IsNotNull(def, $"Required block '{blockId}' was not found in BlockCatalog.");
+            return def;
+        }
+    }
+}

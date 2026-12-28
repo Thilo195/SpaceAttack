@@ -85,6 +85,26 @@ namespace VoxelStarship.Core
         public bool HasAnyUpgrade => ConnectedUpgradeCount > 0;
     }
 
+    public struct ReactorUpgradeModifiers
+    {
+        public int ConnectedHubCount;
+        public int ConnectedUpgradeCount;
+        public float BonusPowerMW;          // Capped flat MW gain from Output Overchargers
+        public float HeatReduction;         // Capped flat Heat Gen reduction from Cryo Coolers
+        public float BonusMaxHealth;        // Capped flat HP gain from Containment Coils
+        public float BlastRadiusMultiplier; // < 1.0 means dampened volatile blast radius
+
+        public static ReactorUpgradeModifiers Identity => new ReactorUpgradeModifiers
+        {
+            BonusPowerMW = 0f,
+            HeatReduction = 0f,
+            BonusMaxHealth = 0f,
+            BlastRadiusMultiplier = 1f
+        };
+
+        public bool HasAnyUpgrade => ConnectedUpgradeCount > 0;
+    }
+
     public struct MultistructureLink
     {
         public int FromBlockIndex;
@@ -92,20 +112,34 @@ namespace VoxelStarship.Core
         public BlockUpgradeTarget SystemType;
     }
 
+    public struct LogisticsLink
+    {
+        public int FromBlockIndex;
+        public int ToBlockIndex;
+        public AmmoKind Kind;
+    }
+
     public class WeaponLogisticsResult
     {
         public readonly List<AmmoClusterInfo> AmmoClusters = new();
         public readonly Dictionary<int, AmmoClusterInfo> WeaponToAmmoCluster = new();
+        public readonly Dictionary<int, AmmoClusterInfo> ReactorToFuelCluster = new();
         public readonly Dictionary<int, AmmoClusterInfo> DepotToAmmoCluster = new();
         public readonly HashSet<int> UnfedAmmoWeaponIndices = new();
+        public readonly HashSet<int> UnfedReactorIndices = new();
         public readonly Dictionary<int, WeaponUpgradeModifiers> WeaponUpgrades = new();
         public readonly Dictionary<int, ShieldUpgradeModifiers> ShieldUpgrades = new();
         public readonly Dictionary<int, ThrusterUpgradeModifiers> ThrusterUpgrades = new();
+        public readonly Dictionary<int, ReactorUpgradeModifiers> ReactorUpgrades = new();
 
-        // Connection tracking for ALL multistructure Hubs & Upgrade Modules (Weapon, Shield, Thruster)
+        // Connection tracking for ALL multistructure Hubs & Upgrade Modules (Weapon, Shield, Thruster, Reactor)
         public readonly Dictionary<int, int> EnhancerConnectedHostCount = new();
         public readonly HashSet<int> UnconnectedEnhancerIndices = new();
         public readonly List<MultistructureLink> ActiveEnhancerLinks = new();
+
+        // Visual connection edges for ALL Logistics networks (Shells, Rockets, Fuel): Storage <-> Cable/Conveyor <-> Consumer
+        public readonly List<LogisticsLink> ActiveLogisticsLinks = new();
+        public readonly HashSet<int> ConnectedLogisticsIndices = new();
 
         public WeaponUpgradeModifiers GetUpgradeModifiers(int blockIndex) =>
             WeaponUpgrades.TryGetValue(blockIndex, out WeaponUpgradeModifiers mods) ? mods : WeaponUpgradeModifiers.Identity;
@@ -115,6 +149,9 @@ namespace VoxelStarship.Core
 
         public ThrusterUpgradeModifiers GetThrusterUpgradeModifiers(int blockIndex) =>
             ThrusterUpgrades.TryGetValue(blockIndex, out ThrusterUpgradeModifiers mods) ? mods : ThrusterUpgradeModifiers.Identity;
+
+        public ReactorUpgradeModifiers GetReactorUpgradeModifiers(int blockIndex) =>
+            ReactorUpgrades.TryGetValue(blockIndex, out ReactorUpgradeModifiers mods) ? mods : ReactorUpgradeModifiers.Identity;
 
         public int GetEnhancerHostCount(int blockIndex) =>
             EnhancerConnectedHostCount.TryGetValue(blockIndex, out int count) ? count : 0;
@@ -162,6 +199,7 @@ namespace VoxelStarship.Core
             if (def.Category == BlockCategory.AmmoDepot || def.AmmoCapacity > 0f || def.IsAmmoConveyor)
             {
                 string id = (def.BlockId ?? string.Empty).ToLowerInvariant();
+                if (id.Contains("fuel")) return AmmoKind.Fuel;
                 return (id.Contains("rocket") || id.Contains("missile")) ? AmmoKind.Rockets : AmmoKind.Shells;
             }
             return AmmoKind.None;
@@ -190,12 +228,109 @@ namespace VoxelStarship.Core
 
             SolveAmmoNetworks(nodes, cellToNode, AmmoKind.Shells, result);
             SolveAmmoNetworks(nodes, cellToNode, AmmoKind.Rockets, result);
+            SolveAmmoNetworks(nodes, cellToNode, AmmoKind.Fuel, result);
             SolveEnergyWeaponMultistructures(nodes, cellToNode, result);
             SolveShieldMultistructures(nodes, cellToNode, result);
             SolveThrusterMultistructures(nodes, cellToNode, result);
+            SolveReactorMultistructures(nodes, cellToNode, result);
             FinalizeEnhancerConnectionStatus(nodes, result);
 
             return result;
+        }
+
+        /// <summary>
+        /// Pre-pass for Reactor multistructure upgrades AND Reactor Fuel supply so boosted/fueled reactor MW
+        /// feeds accurately into PowerNetworkSolver.
+        /// </summary>
+        public static WeaponLogisticsResult SolveReactorPrePass(IReadOnlyList<LogisticsBlockNode> nodes)
+        {
+            var tempResult = new WeaponLogisticsResult();
+            if (nodes == null || nodes.Count == 0) return tempResult;
+
+            var cellToNode = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                Vector3Int[] cells = nodes[i].OccupiedCells;
+                if (cells == null) continue;
+                for (int c = 0; c < cells.Length; c++)
+                    cellToNode[cells[c]] = i;
+            }
+
+            SolveAmmoNetworks(nodes, cellToNode, AmmoKind.Fuel, tempResult);
+            SolveReactorMultistructures(nodes, cellToNode, tempResult);
+            return tempResult;
+        }
+
+        public static Dictionary<int, ReactorUpgradeModifiers> SolveReactorUpgradesOnly(IReadOnlyList<LogisticsBlockNode> nodes)
+        {
+            return SolveReactorPrePass(nodes).ReactorUpgrades;
+        }
+
+        public static float ResolveEffectiveMaxFlatGain(BlockDefinitionSO def)
+        {
+            if (def == null) return 0f;
+            if (def.UpgradeMaxFlatGain > 0.001f) return def.UpgradeMaxFlatGain;
+
+            if (def.UpgradeTarget == BlockUpgradeTarget.Weapon)
+            {
+                return def.UpgradeStat switch
+                {
+                    WeaponUpgradeStat.Damage => 15f,
+                    WeaponUpgradeStat.Range => 28f,
+                    WeaponUpgradeStat.FireRate => 0.45f,
+                    _ => 0f
+                };
+            }
+            if (def.UpgradeTarget == BlockUpgradeTarget.Shield)
+            {
+                return def.ShieldUpgradeStat switch
+                {
+                    ShieldUpgradeStat.Capacity => 220f,
+                    ShieldUpgradeStat.RechargeRate => 20f,
+                    _ => 0f
+                };
+            }
+            if (def.UpgradeTarget == BlockUpgradeTarget.Engine)
+            {
+                return def.ThrusterUpgradeStat switch
+                {
+                    ThrusterUpgradeStat.ThrustBoost => 140f,
+                    ThrusterUpgradeStat.Efficiency => 100f,
+                    _ => 0f
+                };
+            }
+            if (def.UpgradeTarget == BlockUpgradeTarget.Reactor)
+            {
+                return def.ReactorUpgradeStat switch
+                {
+                    ReactorUpgradeStat.PowerOutput => 55f,
+                    ReactorUpgradeStat.HeatCooling => 25f,
+                    ReactorUpgradeStat.Containment => 240f,
+                    _ => 0f
+                };
+            }
+            return 0f;
+        }
+
+        public static float ComputeCappedFlatGain(float hostBaseStat, float pctBonus, float maxFlatGain, float scale)
+        {
+            float rawFlat = Mathf.Max(0f, hostBaseStat) * pctBonus * scale;
+            if (maxFlatGain > 0.001f)
+            {
+                return Mathf.Min(rawFlat, maxFlatGain * scale);
+            }
+            return rawFlat;
+        }
+
+        public static float ComputeCappedPercentGain(float hostBaseStat, float pctBonus, float maxFlatGain, float scale)
+        {
+            float rawPct = pctBonus * scale;
+            if (maxFlatGain > 0.001f && hostBaseStat > 0.001f)
+            {
+                float cappedPct = (maxFlatGain * scale) / hostBaseStat;
+                return Mathf.Min(rawPct, cappedPct);
+            }
+            return rawPct;
         }
 
         public static bool IsEnhancerOrHubBlock(BlockDefinitionSO def)
@@ -205,6 +340,7 @@ namespace VoxelStarship.Core
             if (def.UpgradeTarget == BlockUpgradeTarget.Weapon && def.UpgradeStat != WeaponUpgradeStat.None) return true;
             if (def.UpgradeTarget == BlockUpgradeTarget.Shield && def.ShieldUpgradeStat != ShieldUpgradeStat.None) return true;
             if (def.UpgradeTarget == BlockUpgradeTarget.Engine && def.ThrusterUpgradeStat != ThrusterUpgradeStat.None) return true;
+            if (def.UpgradeTarget == BlockUpgradeTarget.Reactor && def.ReactorUpgradeStat != ReactorUpgradeStat.None) return true;
             return false;
         }
 
@@ -294,8 +430,25 @@ namespace VoxelStarship.Core
         {
             var visited = new HashSet<int>();
             var nodeToCluster = new Dictionary<int, AmmoClusterInfo>();
+            var seenEdges = new HashSet<long>();
 
-            // 1. Build connected components of matching Depots + Conveyors
+            void AddLogisticsEdge(int blockA, int blockB)
+            {
+                int lo = Mathf.Min(blockA, blockB);
+                int hi = Mathf.Max(blockA, blockB);
+                long key = ((long)lo << 32) | (uint)hi;
+                if (seenEdges.Add(key))
+                {
+                    result.ActiveLogisticsLinks.Add(new LogisticsLink
+                    {
+                        FromBlockIndex = blockA,
+                        ToBlockIndex = blockB,
+                        Kind = kind
+                    });
+                }
+            }
+
+            // 1. Build connected components of matching Depots + Conveyors/Pipes
             for (int i = 0; i < nodes.Count; i++)
             {
                 BlockDefinitionSO d = nodes[i].Definition;
@@ -311,6 +464,7 @@ namespace VoxelStarship.Core
                     Kind = kind
                 };
 
+                var clusterNodeIndices = new List<int>();
                 var queue = new Queue<int>();
                 visited.Add(i);
                 queue.Enqueue(i);
@@ -318,6 +472,7 @@ namespace VoxelStarship.Core
                 while (queue.Count > 0)
                 {
                     int curIdx = queue.Dequeue();
+                    clusterNodeIndices.Add(curIdx);
                     LogisticsBlockNode cur = nodes[curIdx];
                     BlockDefinitionSO cd = cur.Definition;
 
@@ -339,7 +494,7 @@ namespace VoxelStarship.Core
                         for (int dir = 0; dir < CardinalDirs.Length; dir++)
                         {
                             if (!cellToNode.TryGetValue(cell + CardinalDirs[dir], out int nbIdx)) continue;
-                            if (visited.Contains(nbIdx)) continue;
+                            if (nbIdx == curIdx) continue;
 
                             BlockDefinitionSO nd = nodes[nbIdx].Definition;
                             if (nd == null) continue;
@@ -347,8 +502,11 @@ namespace VoxelStarship.Core
                             bool nbMatch = (nd.AmmoCapacity > 0f || nd.IsAmmoConveyor) && ResolveDepotOrConveyorKind(nd) == kind;
                             if (nbMatch)
                             {
-                                visited.Add(nbIdx);
-                                queue.Enqueue(nbIdx);
+                                AddLogisticsEdge(cur.BlockIndex, nodes[nbIdx].BlockIndex);
+                                if (visited.Add(nbIdx))
+                                {
+                                    queue.Enqueue(nbIdx);
+                                }
                             }
                         }
                     }
@@ -357,24 +515,31 @@ namespace VoxelStarship.Core
                 if (cluster.TotalCapacity > 0f)
                 {
                     result.AmmoClusters.Add(cluster);
+                    for (int k = 0; k < clusterNodeIndices.Count; k++)
+                        result.ConnectedLogisticsIndices.Add(nodes[clusterNodeIndices[k]].BlockIndex);
                 }
             }
 
-            // 2. Connect every matching physical-ammo Weapon to an adjacent Depot/Conveyor cluster
+            // 2. Connect every matching consumer (Physical Weapon for Shells/Rockets, Reactor for Fuel) to adjacent Depot/Pipe cluster
             for (int i = 0; i < nodes.Count; i++)
             {
-                LogisticsBlockNode wNode = nodes[i];
-                if (ResolveWeaponAmmoKind(wNode.Definition) != kind) continue;
+                LogisticsBlockNode cNode = nodes[i];
+                bool isConsumer = kind == AmmoKind.Fuel
+                    ? (cNode.Definition != null && cNode.Definition.Category == BlockCategory.Reactor && cNode.Definition.PowerGeneration > 0.01f)
+                    : (ResolveWeaponAmmoKind(cNode.Definition) == kind);
+
+                if (!isConsumer) continue;
 
                 AmmoClusterInfo bestCluster = null;
-                for (int c = 0; c < wNode.OccupiedCells.Length; c++)
+                for (int c = 0; c < cNode.OccupiedCells.Length; c++)
                 {
-                    Vector3Int cell = wNode.OccupiedCells[c];
+                    Vector3Int cell = cNode.OccupiedCells[c];
                     for (int dir = 0; dir < CardinalDirs.Length; dir++)
                     {
                         if (!cellToNode.TryGetValue(cell + CardinalDirs[dir], out int nbIdx)) continue;
                         if (nodeToCluster.TryGetValue(nbIdx, out AmmoClusterInfo cand) && cand.TotalCapacity > 0f)
                         {
+                            AddLogisticsEdge(nodes[nbIdx].BlockIndex, cNode.BlockIndex);
                             if (bestCluster == null || cand.TotalCapacity > bestCluster.TotalCapacity)
                                 bestCluster = cand;
                         }
@@ -383,12 +548,18 @@ namespace VoxelStarship.Core
 
                 if (bestCluster != null)
                 {
-                    bestCluster.WeaponBlockIndices.Add(wNode.BlockIndex);
-                    result.WeaponToAmmoCluster[wNode.BlockIndex] = bestCluster;
+                    bestCluster.WeaponBlockIndices.Add(cNode.BlockIndex);
+                    if (kind == AmmoKind.Fuel)
+                        result.ReactorToFuelCluster[cNode.BlockIndex] = bestCluster;
+                    else
+                        result.WeaponToAmmoCluster[cNode.BlockIndex] = bestCluster;
                 }
                 else
                 {
-                    result.UnfedAmmoWeaponIndices.Add(wNode.BlockIndex);
+                    if (kind == AmmoKind.Fuel)
+                        result.UnfedReactorIndices.Add(cNode.BlockIndex);
+                    else
+                        result.UnfedAmmoWeaponIndices.Add(cNode.BlockIndex);
                 }
             }
         }
@@ -471,48 +642,56 @@ namespace VoxelStarship.Core
                 if (connectedWeapons.Count == 0 || connectedUpgrades.Count == 0)
                     continue;
 
-                // Sum upgrade bonuses (weighted by each upgrade module's power efficiency; shared across multiple guns on the same hub)
-                float shareScale = 1f / Mathf.Sqrt(connectedWeapons.Count);
-                float addRange = 0f;
-                float addFireRate = 0f;
-                float addDamage = 0f;
-                float addPen = 0f;
-                float addHullMult = 0f;
-                float addShotPower = 0f;
-                int activeUpgrades = 0;
-
-                foreach (int upIdx in connectedUpgrades)
-                {
-                    LogisticsBlockNode up = nodes[upIdx];
-                    float eff = up.PowerEfficiency;
-                    if (eff <= 0.01f) continue;
-
-                    activeUpgrades++;
-                    float val = up.Definition.UpgradeBonusValue * eff * shareScale;
-                    addShotPower += up.Definition.UpgradeShotPowerMultiplier * eff;
-
-                    switch (up.Definition.UpgradeStat)
-                    {
-                        case WeaponUpgradeStat.Range:
-                            addRange += val;
-                            break;
-                        case WeaponUpgradeStat.FireRate:
-                            addFireRate += val;
-                            break;
-                        case WeaponUpgradeStat.Damage:
-                            addDamage += val;
-                            break;
-                        case WeaponUpgradeStat.ArmorPenetration:
-                            addPen += val;
-                            addHullMult += 0.20f * eff * shareScale;
-                            break;
-                    }
-                }
-
-                if (activeUpgrades == 0) continue;
+                // Apply capped upgrade bonuses per connected weapon, divided linearly by host count (1/N: e.g. 3 guns = 33% each)
+                float shareScale = 1f / Mathf.Max(1, connectedWeapons.Count);
 
                 foreach (int wNodeIdx in connectedWeapons)
                 {
+                    BlockDefinitionSO wDef = nodes[wNodeIdx].Definition;
+                    WeaponDefinitionSO wep = wDef != null ? wDef.WeaponDefinition : null;
+                    float baseRange = wep != null ? wep.Range : 120f;
+                    float baseFireRate = wep != null ? (1f / Mathf.Max(0.05f, wep.FireCooldownSeconds)) : 1f;
+                    float baseDamage = wep != null ? wep.BaseDamage : 20f;
+
+                    float addRange = 0f;
+                    float addFireRate = 0f;
+                    float addDamage = 0f;
+                    float addPen = 0f;
+                    float addHullMult = 0f;
+                    float addShotPower = 0f;
+                    int activeUpgrades = 0;
+
+                    foreach (int upIdx in connectedUpgrades)
+                    {
+                        LogisticsBlockNode up = nodes[upIdx];
+                        float eff = up.PowerEfficiency;
+                        if (eff <= 0.01f) continue;
+
+                        activeUpgrades++;
+                        float scale = eff * shareScale;
+                        float maxFlat = ResolveEffectiveMaxFlatGain(up.Definition);
+                        addShotPower += up.Definition.UpgradeShotPowerMultiplier * eff;
+
+                        switch (up.Definition.UpgradeStat)
+                        {
+                            case WeaponUpgradeStat.Range:
+                                addRange += ComputeCappedPercentGain(baseRange, up.Definition.UpgradeBonusValue, maxFlat, scale);
+                                break;
+                            case WeaponUpgradeStat.FireRate:
+                                addFireRate += ComputeCappedPercentGain(baseFireRate, up.Definition.UpgradeBonusValue, maxFlat, scale);
+                                break;
+                            case WeaponUpgradeStat.Damage:
+                                addDamage += ComputeCappedPercentGain(baseDamage, up.Definition.UpgradeBonusValue, maxFlat, scale);
+                                break;
+                            case WeaponUpgradeStat.ArmorPenetration:
+                                addPen += up.Definition.UpgradeBonusValue * scale;
+                                addHullMult += 0.20f * scale;
+                                break;
+                        }
+                    }
+
+                    if (activeUpgrades == 0) continue;
+
                     int blockIdx = nodes[wNodeIdx].BlockIndex;
                     WeaponUpgradeModifiers mods = result.GetUpgradeModifiers(blockIdx);
                     mods.ConnectedHubCount += hubIndices.Count;
@@ -586,13 +765,13 @@ namespace VoxelStarship.Core
                             BlockDefinitionSO nd = nodes[nbIdx].Definition;
                             if (nd == null) continue;
 
-                            if (nd.Category == BlockCategory.Shield || nd.ShieldCapacity > 0.01f)
-                            {
-                                connectedShields.Add(nbIdx);
-                            }
-                            else if (!nd.IsMultistructureHub && nd.UpgradeTarget == BlockUpgradeTarget.Shield && nd.ShieldUpgradeStat != ShieldUpgradeStat.None)
+                            if (!nd.IsMultistructureHub && nd.UpgradeTarget == BlockUpgradeTarget.Shield && nd.ShieldUpgradeStat != ShieldUpgradeStat.None)
                             {
                                 connectedUpgrades.Add(nbIdx);
+                            }
+                            else if (!nd.IsMultistructureHub && nd.UpgradeTarget == BlockUpgradeTarget.None && nd.ShieldCapacity > 0.01f)
+                            {
+                                connectedShields.Add(nbIdx);
                             }
                         }
                     }
@@ -606,46 +785,52 @@ namespace VoxelStarship.Core
                 if (connectedShields.Count == 0 || connectedUpgrades.Count == 0)
                     continue;
 
-                float shareScale = 1f / Mathf.Sqrt(connectedShields.Count);
-                float addCap = 0f;
-                float addRegen = 0f;
-                float delayReduction = 0f;
-                float addResist = 0f;
-                float rebootReduction = 0f;
-                int activeUpgrades = 0;
-
-                foreach (int upIdx in connectedUpgrades)
-                {
-                    LogisticsBlockNode up = nodes[upIdx];
-                    float eff = up.PowerEfficiency;
-                    if (eff <= 0.01f) continue;
-
-                    activeUpgrades++;
-                    float val = up.Definition.UpgradeBonusValue * eff * shareScale;
-
-                    switch (up.Definition.ShieldUpgradeStat)
-                    {
-                        case ShieldUpgradeStat.Capacity:
-                            addCap += val;
-                            break;
-                        case ShieldUpgradeStat.RechargeRate:
-                            addRegen += val;
-                            delayReduction += 0.14f * eff * shareScale;
-                            break;
-                        case ShieldUpgradeStat.DamageResistance:
-                            addResist += val;
-                            break;
-                        case ShieldUpgradeStat.FastReboot:
-                            rebootReduction += val;
-                            addRegen += 0.20f * eff * shareScale;
-                            break;
-                    }
-                }
-
-                if (activeUpgrades == 0) continue;
+                float shareScale = 1f / Mathf.Max(1, connectedShields.Count);
 
                 foreach (int sNodeIdx in connectedShields)
                 {
+                    BlockDefinitionSO sDef = nodes[sNodeIdx].Definition;
+                    float baseCap = sDef != null ? sDef.ShieldCapacity : 480f;
+                    float baseRegen = baseCap * 0.05f;
+
+                    float addCap = 0f;
+                    float addRegen = 0f;
+                    float delayReduction = 0f;
+                    float addResist = 0f;
+                    float rebootReduction = 0f;
+                    int activeUpgrades = 0;
+
+                    foreach (int upIdx in connectedUpgrades)
+                    {
+                        LogisticsBlockNode up = nodes[upIdx];
+                        float eff = up.PowerEfficiency;
+                        if (eff <= 0.01f) continue;
+
+                        activeUpgrades++;
+                        float scale = eff * shareScale;
+                        float maxFlat = ResolveEffectiveMaxFlatGain(up.Definition);
+
+                        switch (up.Definition.ShieldUpgradeStat)
+                        {
+                            case ShieldUpgradeStat.Capacity:
+                                addCap += ComputeCappedPercentGain(baseCap, up.Definition.UpgradeBonusValue, maxFlat, scale);
+                                break;
+                            case ShieldUpgradeStat.RechargeRate:
+                                addRegen += ComputeCappedPercentGain(baseRegen, up.Definition.UpgradeBonusValue, maxFlat, scale);
+                                delayReduction += 0.14f * scale;
+                                break;
+                            case ShieldUpgradeStat.DamageResistance:
+                                addResist += up.Definition.UpgradeBonusValue * scale;
+                                break;
+                            case ShieldUpgradeStat.FastReboot:
+                                rebootReduction += up.Definition.UpgradeBonusValue * scale;
+                                addRegen += ComputeCappedPercentGain(baseRegen, 0.20f, 12f, scale);
+                                break;
+                        }
+                    }
+
+                    if (activeUpgrades == 0) continue;
+
                     int blockIdx = nodes[sNodeIdx].BlockIndex;
                     ShieldUpgradeModifiers mods = result.GetShieldUpgradeModifiers(blockIdx);
                     mods.ConnectedHubCount += hubIndices.Count;
@@ -718,13 +903,13 @@ namespace VoxelStarship.Core
                             BlockDefinitionSO nd = nodes[nbIdx].Definition;
                             if (nd == null) continue;
 
-                            if (nd.Category == BlockCategory.Engine || nd.ThrustForce > 0.01f)
-                            {
-                                connectedThrusters.Add(nbIdx);
-                            }
-                            else if (!nd.IsMultistructureHub && nd.UpgradeTarget == BlockUpgradeTarget.Engine && nd.ThrusterUpgradeStat != ThrusterUpgradeStat.None)
+                            if (!nd.IsMultistructureHub && nd.UpgradeTarget == BlockUpgradeTarget.Engine && nd.ThrusterUpgradeStat != ThrusterUpgradeStat.None)
                             {
                                 connectedUpgrades.Add(nbIdx);
+                            }
+                            else if (!nd.IsMultistructureHub && nd.UpgradeTarget == BlockUpgradeTarget.None && nd.ThrustForce > 0.01f)
+                            {
+                                connectedThrusters.Add(nbIdx);
                             }
                         }
                     }
@@ -738,43 +923,48 @@ namespace VoxelStarship.Core
                 if (connectedThrusters.Count == 0 || connectedUpgrades.Count == 0)
                     continue;
 
-                float shareScale = 1f / Mathf.Sqrt(connectedThrusters.Count);
-                float addThrust = 0f;
-                float rampReduction = 0f;
-                float addVectorTorque = 0f;
-                int activeUpgrades = 0;
-
-                foreach (int upIdx in connectedUpgrades)
-                {
-                    LogisticsBlockNode up = nodes[upIdx];
-                    float eff = up.PowerEfficiency;
-                    if (eff <= 0.01f) continue;
-
-                    activeUpgrades++;
-                    float val = up.Definition.UpgradeBonusValue * eff * shareScale;
-
-                    switch (up.Definition.ThrusterUpgradeStat)
-                    {
-                        case ThrusterUpgradeStat.ThrustBoost:
-                            addThrust += val;
-                            break;
-                        case ThrusterUpgradeStat.RampUpSpeed:
-                            rampReduction += val;
-                            break;
-                        case ThrusterUpgradeStat.Efficiency:
-                            addThrust += val;
-                            rampReduction += 0.08f * eff * shareScale;
-                            break;
-                        case ThrusterUpgradeStat.VectorTorque:
-                            addVectorTorque += val;
-                            break;
-                    }
-                }
-
-                if (activeUpgrades == 0) continue;
+                float shareScale = 1f / Mathf.Max(1, connectedThrusters.Count);
 
                 foreach (int tNodeIdx in connectedThrusters)
                 {
+                    BlockDefinitionSO tDef = nodes[tNodeIdx].Definition;
+                    float baseThrust = tDef != null ? tDef.ThrustForce : 100f;
+
+                    float addThrust = 0f;
+                    float rampReduction = 0f;
+                    float addVectorTorque = 0f;
+                    int activeUpgrades = 0;
+
+                    foreach (int upIdx in connectedUpgrades)
+                    {
+                        LogisticsBlockNode up = nodes[upIdx];
+                        float eff = up.PowerEfficiency;
+                        if (eff <= 0.01f) continue;
+
+                        activeUpgrades++;
+                        float scale = eff * shareScale;
+                        float maxFlat = ResolveEffectiveMaxFlatGain(up.Definition);
+
+                        switch (up.Definition.ThrusterUpgradeStat)
+                        {
+                            case ThrusterUpgradeStat.ThrustBoost:
+                                addThrust += ComputeCappedPercentGain(baseThrust, up.Definition.UpgradeBonusValue, maxFlat, scale);
+                                break;
+                            case ThrusterUpgradeStat.RampUpSpeed:
+                                rampReduction += up.Definition.UpgradeBonusValue * scale;
+                                break;
+                            case ThrusterUpgradeStat.Efficiency:
+                                addThrust += ComputeCappedPercentGain(baseThrust, up.Definition.UpgradeBonusValue, maxFlat, scale);
+                                rampReduction += 0.08f * scale;
+                                break;
+                            case ThrusterUpgradeStat.VectorTorque:
+                                addVectorTorque += up.Definition.UpgradeBonusValue * scale;
+                                break;
+                        }
+                    }
+
+                    if (activeUpgrades == 0) continue;
+
                     int blockIdx = nodes[tNodeIdx].BlockIndex;
                     ThrusterUpgradeModifiers mods = result.GetThrusterUpgradeModifiers(blockIdx);
                     mods.ConnectedHubCount += hubIndices.Count;
@@ -783,6 +973,135 @@ namespace VoxelStarship.Core
                     mods.RampUpMultiplier = Mathf.Clamp(mods.RampUpMultiplier - rampReduction, 0.25f, 1f);
                     mods.BonusVectorTorque += addVectorTorque;
                     result.ThrusterUpgrades[blockIdx] = mods;
+                }
+            }
+        }
+
+        private static void SolveReactorMultistructures(
+            IReadOnlyList<LogisticsBlockNode> nodes,
+            Dictionary<Vector3Int, int> cellToNode,
+            WeaponLogisticsResult result)
+        {
+            var visitedHubs = new HashSet<int>();
+
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                BlockDefinitionSO d = nodes[i].Definition;
+                if (d == null || !d.IsMultistructureHub || d.UpgradeTarget != BlockUpgradeTarget.Reactor)
+                    continue;
+                if (visitedHubs.Contains(i)) continue;
+
+                // BFS all contiguous Reactor Manifold Hubs
+                var hubIndices = new List<int>();
+                var queue = new Queue<int>();
+                visitedHubs.Add(i);
+                queue.Enqueue(i);
+
+                while (queue.Count > 0)
+                {
+                    int curIdx = queue.Dequeue();
+                    hubIndices.Add(curIdx);
+
+                    Vector3Int[] cells = nodes[curIdx].OccupiedCells;
+                    for (int c = 0; c < cells.Length; c++)
+                    {
+                        for (int dir = 0; dir < CardinalDirs.Length; dir++)
+                        {
+                            if (!cellToNode.TryGetValue(cells[c] + CardinalDirs[dir], out int nbIdx)) continue;
+                            if (visitedHubs.Contains(nbIdx)) continue;
+
+                            BlockDefinitionSO nd = nodes[nbIdx].Definition;
+                            if (nd != null && nd.IsMultistructureHub && nd.UpgradeTarget == BlockUpgradeTarget.Reactor)
+                            {
+                                visitedHubs.Add(nbIdx);
+                                queue.Enqueue(nbIdx);
+                            }
+                        }
+                    }
+                }
+
+                // Collect all adjacent Reactors and all adjacent Reactor Upgrade Modules
+                var connectedReactors = new HashSet<int>();
+                var connectedUpgrades = new HashSet<int>();
+
+                for (int h = 0; h < hubIndices.Count; h++)
+                {
+                    Vector3Int[] cells = nodes[hubIndices[h]].OccupiedCells;
+                    for (int c = 0; c < cells.Length; c++)
+                    {
+                        for (int dir = 0; dir < CardinalDirs.Length; dir++)
+                        {
+                            if (!cellToNode.TryGetValue(cells[c] + CardinalDirs[dir], out int nbIdx)) continue;
+                            BlockDefinitionSO nd = nodes[nbIdx].Definition;
+                            if (nd == null) continue;
+
+                            if (!nd.IsMultistructureHub && nd.UpgradeTarget == BlockUpgradeTarget.Reactor && nd.ReactorUpgradeStat != ReactorUpgradeStat.None)
+                            {
+                                connectedUpgrades.Add(nbIdx);
+                            }
+                            else if (!nd.IsMultistructureHub && nd.UpgradeTarget == BlockUpgradeTarget.None && nd.Category == BlockCategory.Reactor && nd.PowerGeneration > 0.01f)
+                            {
+                                connectedReactors.Add(nbIdx);
+                            }
+                        }
+                    }
+                }
+
+                if (connectedReactors.Count > 0)
+                {
+                    RecordEnhancerLinks(nodes, cellToNode, hubIndices, connectedReactors, connectedUpgrades, BlockUpgradeTarget.Reactor, result);
+                }
+
+                if (connectedReactors.Count == 0 || connectedUpgrades.Count == 0)
+                    continue;
+
+                float shareScale = 1f / Mathf.Max(1, connectedReactors.Count);
+
+                foreach (int rNodeIdx in connectedReactors)
+                {
+                    BlockDefinitionSO rDef = nodes[rNodeIdx].Definition;
+                    float basePower = rDef != null ? rDef.PowerGeneration : 80f;
+                    float baseHeat = rDef != null ? rDef.HeatGeneration : 15f;
+                    float baseHp = rDef != null ? rDef.MaxHealth : 140f;
+
+                    float bonusPower = 0f;
+                    float heatReduction = 0f;
+                    float bonusHp = 0f;
+                    float blastReduction = 0f;
+                    int activeUpgrades = 0;
+
+                    foreach (int upIdx in connectedUpgrades)
+                    {
+                        LogisticsBlockNode up = nodes[upIdx];
+                        activeUpgrades++;
+                        float maxFlat = ResolveEffectiveMaxFlatGain(up.Definition);
+
+                        switch (up.Definition.ReactorUpgradeStat)
+                        {
+                            case ReactorUpgradeStat.PowerOutput:
+                                bonusPower += ComputeCappedFlatGain(basePower, up.Definition.UpgradeBonusValue, maxFlat, shareScale);
+                                break;
+                            case ReactorUpgradeStat.HeatCooling:
+                                heatReduction += ComputeCappedFlatGain(baseHeat, up.Definition.UpgradeBonusValue, maxFlat, shareScale);
+                                break;
+                            case ReactorUpgradeStat.Containment:
+                                bonusHp += ComputeCappedFlatGain(baseHp, up.Definition.UpgradeBonusValue, maxFlat, shareScale);
+                                blastReduction += 0.15f * shareScale;
+                                break;
+                        }
+                    }
+
+                    if (activeUpgrades == 0) continue;
+
+                    int blockIdx = nodes[rNodeIdx].BlockIndex;
+                    ReactorUpgradeModifiers mods = result.GetReactorUpgradeModifiers(blockIdx);
+                    mods.ConnectedHubCount += hubIndices.Count;
+                    mods.ConnectedUpgradeCount += activeUpgrades;
+                    mods.BonusPowerMW += bonusPower;
+                    mods.HeatReduction += heatReduction;
+                    mods.BonusMaxHealth += bonusHp;
+                    mods.BlastRadiusMultiplier = Mathf.Clamp(mods.BlastRadiusMultiplier - blastReduction, 0.45f, 1f);
+                    result.ReactorUpgrades[blockIdx] = mods;
                 }
             }
         }

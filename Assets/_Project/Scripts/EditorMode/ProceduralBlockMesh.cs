@@ -38,14 +38,24 @@ namespace VoxelStarship.EditorMode
             return mesh;
         }
 
+        public static bool IsLargeSphereReactor(BlockDefinitionSO def)
+        {
+            return def != null
+                   && def.Category == BlockCategory.Reactor
+                   && def.Dimensions.x >= 2
+                   && def.Dimensions.y >= 2
+                   && def.Dimensions.z >= 2;
+        }
+
         public static Mesh GetOrCreate(BlockDefinitionSO def, bool mirrored = false)
         {
             if (def.StaticMesh != null && !mirrored) return def.StaticMesh;
 
             bool isSlope = def.Category == BlockCategory.Slope;
             bool isEngine = def.Category == BlockCategory.Engine;
+            bool isLargeReactor = IsLargeSphereReactor(def);
             bool directionalAtlas = !isSlope && UsesDirectionalAtlas(def);
-            int baseShape = isSlope ? (1 + (int)def.SlopeShape) : (isEngine ? 10 : 0);
+            int baseShape = isSlope ? (1 + (int)def.SlopeShape) : (isEngine ? 10 : (isLargeReactor ? 20 : 0));
             int shapeKey = mirrored ? (baseShape + 100) : baseShape;
             var key = (def.Dimensions, shapeKey, directionalAtlas);
 
@@ -56,6 +66,10 @@ namespace VoxelStarship.EditorMode
             if (isEngine)
             {
                 mesh = BuildThrusterWithBellNozzleMesh(def.Dimensions, directionalAtlas);
+            }
+            else if (isLargeReactor)
+            {
+                mesh = BuildLargeReactorPlatformAndSphereMesh(def.Dimensions, directionalAtlas);
             }
             else if (!isSlope)
             {
@@ -202,6 +216,10 @@ namespace VoxelStarship.EditorMode
             if (def.Category == BlockCategory.Engine)
             {
                 BuildThrusterGlowVisual(root.transform, def.Dimensions, out _, out _);
+            }
+            else if (IsLargeSphereReactor(def))
+            {
+                BuildReactorGlowVisual(root.transform, def.Dimensions);
             }
 
             if (addCollider)
@@ -680,19 +698,19 @@ namespace VoxelStarship.EditorMode
             Vector2 frontMin = directionalAtlas ? new Vector2(AtlasPad, 0.5f + AtlasPad) : Vector2.zero;
             Vector2 frontMax = directionalAtlas ? new Vector2(0.5f - AtlasPad, 1f - AtlasPad) : new Vector2(dim.x, dim.y);
 
-            // 1. Forward Armored Drive Housing (zBodyStart .. z1)
+            // 1. Forward Armored Drive Housing (zBodyStart .. z1) — outward-facing clockwise winding matching BuildBoxMesh
             // Front (+Z)
-            AddQuad(new(x1, y0, z1), new(x0, y0, z1), new(x0, y1, z1), new(x1, y1, z1), frontMin, frontMax);
+            AddQuad(new(x0, y0, z1), new(x1, y0, z1), new(x1, y1, z1), new(x0, y1, z1), frontMin, frontMax);
             // Rear bulkhead behind bell (zBodyStart, facing -Z)
-            AddQuad(new(x0, y0, zBodyStart), new(x1, y0, zBodyStart), new(x1, y1, zBodyStart), new(x0, y1, zBodyStart), sideMin, sideMax);
+            AddQuad(new(x1, y0, zBodyStart), new(x0, y0, zBodyStart), new(x0, y1, zBodyStart), new(x1, y1, zBodyStart), sideMin, sideMax);
             // Left (-X)
-            AddQuad(new(x0, y0, z1), new(x0, y0, zBodyStart), new(x0, y1, zBodyStart), new(x0, y1, z1), sideMin, sideMax);
+            AddQuad(new(x0, y0, zBodyStart), new(x0, y0, z1), new(x0, y1, z1), new(x0, y1, zBodyStart), sideMin, sideMax);
             // Right (+X)
-            AddQuad(new(x1, y0, zBodyStart), new(x1, y0, z1), new(x1, y1, z1), new(x1, y1, zBodyStart), sideMin, sideMax);
+            AddQuad(new(x1, y0, z1), new(x1, y0, zBodyStart), new(x1, y1, zBodyStart), new(x1, y1, z1), sideMin, sideMax);
             // Top (+Y)
-            AddQuad(new(x0, y1, zBodyStart), new(x1, y1, zBodyStart), new(x1, y1, z1), new(x0, y1, z1), topMin, topMax);
+            AddQuad(new(x0, y1, z1), new(x1, y1, z1), new(x1, y1, zBodyStart), new(x0, y1, zBodyStart), topMin, topMax);
             // Bottom (-Y)
-            AddQuad(new(x0, y0, z1), new(x1, y0, z1), new(x1, y0, zBodyStart), new(x0, y0, zBodyStart), sideMin, sideMax);
+            AddQuad(new(x0, y0, zBodyStart), new(x1, y0, zBodyStart), new(x1, y0, z1), new(x0, y0, z1), sideMin, sideMax);
 
             // 2. Revolved Star Destroyer Open Curved Hemisphere Bell Shroud (outer shell -> beveled rim -> concave inner wall)
             const int segs = 24;
@@ -915,6 +933,305 @@ namespace VoxelStarship.EditorMode
                 Color coreCol = new Color(0.92f, 0.98f, 1.0f, 1f);
                 _sharedThrusterCoreMat.SetColor("_BaseColor", coreCol);
                 _sharedThrusterCoreMat.SetColor("_Color", coreCol);
+            }
+        }
+
+        // --- BAR-Style Large Fusion Reactor (Armored Base Platform + Containment Pylons + Plasma Sphere) ---
+
+        private static readonly Dictionary<Vector3Int, Mesh> ReactorGlowCoreCache = new();
+        private static Material _sharedReactorPlasmaMat;
+
+        private static void ComputeLargeReactorGeometry(
+            Vector3Int dim,
+            out float cx,
+            out float cz,
+            out float platTop,
+            out float sphereCenterY,
+            out float sphereRadius)
+        {
+            cx = (dim.x - 1) * 0.5f;
+            cz = (dim.z - 1) * 0.5f;
+            float platHeight = Mathf.Clamp(dim.y * 0.22f, 0.38f, 0.88f);
+            platTop = -0.5f + platHeight;
+            float availH = (dim.y - 0.5f) - platTop;
+            float maxHorizR = Mathf.Min(dim.x, dim.z) * 0.44f;
+            sphereRadius = Mathf.Min(maxHorizR, availH * 0.485f);
+            sphereCenterY = platTop + sphereRadius * 0.96f;
+        }
+
+        private static Mesh BuildLargeReactorPlatformAndSphereMesh(Vector3Int dim, bool useDirectionalAtlas)
+        {
+            ComputeLargeReactorGeometry(dim, out float cx, out float cz, out float platTop, out float cy, out float sphereR);
+
+            var verts = new List<Vector3>(1024);
+            var uvs = new List<Vector2>(1024);
+            var tris = new List<int>(2048);
+
+            // Atlas regions:
+            // Structural metallic base/pylons -> Bottom-Right (0.5..1, 0..0.5)
+            // Top deck -> Bottom-Left (0..0.5, 0..0.5)
+            // Reactor containment sphere -> Top-Left (0..0.5, 0.5..1)
+            Vector2 sideMin = useDirectionalAtlas ? new Vector2(0.5f + AtlasPad, AtlasPad) : Vector2.zero;
+            Vector2 sideMax = useDirectionalAtlas ? new Vector2(1f - AtlasPad, 0.5f - AtlasPad) : Vector2.one;
+            Vector2 topMin = useDirectionalAtlas ? new Vector2(AtlasPad, AtlasPad) : Vector2.zero;
+            Vector2 topMax = useDirectionalAtlas ? new Vector2(0.5f - AtlasPad, 0.5f - AtlasPad) : Vector2.one;
+            Vector2 coreMin = useDirectionalAtlas ? new Vector2(AtlasPad, 0.5f + AtlasPad) : Vector2.zero;
+            Vector2 coreMax = useDirectionalAtlas ? new Vector2(0.5f - AtlasPad, 1f - AtlasPad) : Vector2.one;
+
+            // 1. Sturdy Base Platform spanning full X x Z footprint
+            float x0 = -0.5f, x1 = dim.x - 0.5f;
+            float z0 = -0.5f, z1 = dim.z - 0.5f;
+            AppendAxisAlignedBox(verts, uvs, tris, x0, -0.5f, z0, x1, platTop, z1, sideMin, sideMax, topMin, topMax);
+
+            // 2. Stepped octagonal pedestal collar supporting the sphere
+            float collarR = sphereR * 0.78f;
+            float collarTop = platTop + sphereR * 0.24f;
+            AppendVerticalCylinder(verts, uvs, tris, cx, cz, platTop - 0.02f, collarTop, collarR * 1.12f, collarR * 0.92f, 12, sideMin, sideMax);
+
+            // 3. Four corner containment pylons rising from the platform to brace the sphere's equator
+            float pylonW = Mathf.Clamp(Mathf.Min(dim.x, dim.z) * 0.13f, 0.20f, 0.52f);
+            float pylonTop = cy + sphereR * 0.22f;
+            float inset = pylonW * 0.65f;
+            float[] px = { x0 + inset, x1 - inset };
+            float[] pz = { z0 + inset, z1 - inset };
+            for (int ix = 0; ix < 2; ix++)
+            {
+                for (int iz = 0; iz < 2; iz++)
+                {
+                    float hw = pylonW * 0.5f;
+                    AppendAxisAlignedBox(
+                        verts, uvs, tris,
+                        px[ix] - hw, platTop - 0.02f, pz[iz] - hw,
+                        px[ix] + hw, pylonTop, pz[iz] + hw,
+                        sideMin, sideMax, topMin, topMax
+                    );
+                }
+            }
+
+            // 4. Main Reactor Containment Sphere
+            AppendUVSphere(verts, uvs, tris, new Vector3(cx, cy, cz), sphereR, 14, 22, coreMin, coreMax);
+
+            // 5. Industrial Equatorial Containment Ring around the sphere
+            float ringHalfH = sphereR * 0.11f;
+            float ringR = sphereR * 1.07f;
+            AppendVerticalCylinder(verts, uvs, tris, cx, cz, cy - ringHalfH, cy + ringHalfH, ringR, ringR, 18, sideMin, sideMax);
+
+            // 6. Polar containment cap at the very top of the sphere
+            float capR = sphereR * 0.34f;
+            AppendVerticalCylinder(verts, uvs, tris, cx, cz, cy + sphereR * 0.84f, cy + sphereR * 1.03f, capR * 1.15f, capR * 0.72f, 12, sideMin, sideMax);
+
+            var mesh = new Mesh { name = $"LargeReactorSphere_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.colors32 = CreateWhiteColors(verts.Count);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static GameObject BuildReactorGlowVisual(Transform parent, Vector3Int dim)
+        {
+            if (_sharedReactorPlasmaMat == null)
+            {
+                Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                _sharedReactorPlasmaMat = new Material(unlit) { name = "ReactorPlasmaSphereGlowMat" };
+                Color col = new Color(0.22f, 0.96f, 0.84f, 1f);
+                _sharedReactorPlasmaMat.SetColor("_BaseColor", col);
+                _sharedReactorPlasmaMat.SetColor("_Color", col);
+            }
+
+            var go = new GameObject("ReactorPlasmaGlow");
+            go.transform.SetParent(parent, false);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = GetOrCreateReactorGlowMesh(dim);
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = _sharedReactorPlasmaMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            return go;
+        }
+
+        private static Mesh GetOrCreateReactorGlowMesh(Vector3Int dim)
+        {
+            if (ReactorGlowCoreCache.TryGetValue(dim, out Mesh cached) && cached != null)
+                return cached;
+
+            ComputeLargeReactorGeometry(dim, out float cx, out float cz, out _, out float cy, out float sphereR);
+
+            var verts = new List<Vector3>(256);
+            var uvs = new List<Vector2>(256);
+            var tris = new List<int>(512);
+
+            // Two bright glowing plasma bands flanking the equatorial containment ring + upper crown ring
+            float bandR = sphereR * 1.022f;
+            float bandH = sphereR * 0.055f;
+            float offset = sphereR * 0.24f;
+            AppendVerticalCylinder(verts, uvs, tris, cx, cz, cy + offset - bandH, cy + offset + bandH, bandR * 0.97f, bandR * 0.95f, 20, Vector2.zero, Vector2.one);
+            AppendVerticalCylinder(verts, uvs, tris, cx, cz, cy - offset - bandH, cy - offset + bandH, bandR * 0.95f, bandR * 0.97f, 20, Vector2.zero, Vector2.one);
+
+            float crownY = cy + sphereR * 0.64f;
+            float crownR = sphereR * 0.785f;
+            AppendVerticalCylinder(verts, uvs, tris, cx, cz, crownY - bandH * 0.7f, crownY + bandH * 0.7f, crownR * 1.02f, crownR * 0.97f, 18, Vector2.zero, Vector2.one);
+
+            var mesh = new Mesh { name = $"ReactorPlasmaGlow_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.colors32 = CreateWhiteColors(verts.Count);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            ReactorGlowCoreCache[dim] = mesh;
+            return mesh;
+        }
+
+        private static void AppendAxisAlignedBox(
+            List<Vector3> verts,
+            List<Vector2> uvs,
+            List<int> tris,
+            float x0, float y0, float z0,
+            float x1, float y1, float z1,
+            Vector2 sideMin, Vector2 sideMax,
+            Vector2 topMin, Vector2 topMax)
+        {
+            void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 uvMin, Vector2 uvMax)
+            {
+                int v0 = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
+                uvs.Add(new Vector2(uvMin.x, uvMin.y));
+                uvs.Add(new Vector2(uvMax.x, uvMin.y));
+                uvs.Add(new Vector2(uvMax.x, uvMax.y));
+                uvs.Add(new Vector2(uvMin.x, uvMax.y));
+                tris.Add(v0); tris.Add(v0 + 1); tris.Add(v0 + 2);
+                tris.Add(v0); tris.Add(v0 + 2); tris.Add(v0 + 3);
+            }
+
+            // Front (+Z)
+            AddQuad(new(x0, y0, z1), new(x1, y0, z1), new(x1, y1, z1), new(x0, y1, z1), sideMin, sideMax);
+            // Back (-Z)
+            AddQuad(new(x1, y0, z0), new(x0, y0, z0), new(x0, y1, z0), new(x1, y1, z0), sideMin, sideMax);
+            // Left (-X)
+            AddQuad(new(x0, y0, z0), new(x0, y0, z1), new(x0, y1, z1), new(x0, y1, z0), sideMin, sideMax);
+            // Right (+X)
+            AddQuad(new(x1, y0, z1), new(x1, y0, z0), new(x1, y1, z0), new(x1, y1, z1), sideMin, sideMax);
+            // Top (+Y)
+            AddQuad(new(x0, y1, z1), new(x1, y1, z1), new(x1, y1, z0), new(x0, y1, z0), topMin, topMax);
+            // Bottom (-Y)
+            AddQuad(new(x0, y0, z0), new(x1, y0, z0), new(x1, y0, z1), new(x0, y0, z1), sideMin, sideMax);
+        }
+
+        private static void AppendVerticalCylinder(
+            List<Vector3> verts,
+            List<Vector2> uvs,
+            List<int> tris,
+            float cx, float cz,
+            float y0, float y1,
+            float rBottom, float rTop,
+            int segs,
+            Vector2 uvMin, Vector2 uvMax)
+        {
+            int baseV = verts.Count;
+            int ringVerts = segs + 1;
+
+            for (int i = 0; i <= segs; i++)
+            {
+                float uFrac = i / (float)segs;
+                float theta = uFrac * Mathf.PI * 2f;
+                float cos = Mathf.Cos(theta);
+                float sin = Mathf.Sin(theta);
+                float u = Mathf.Lerp(uvMin.x, uvMax.x, uFrac);
+                verts.Add(new Vector3(cx + cos * rBottom, y0, cz + sin * rBottom));
+                uvs.Add(new Vector2(u, uvMin.y));
+            }
+            for (int i = 0; i <= segs; i++)
+            {
+                float uFrac = i / (float)segs;
+                float theta = uFrac * Mathf.PI * 2f;
+                float cos = Mathf.Cos(theta);
+                float sin = Mathf.Sin(theta);
+                float u = Mathf.Lerp(uvMin.x, uvMax.x, uFrac);
+                verts.Add(new Vector3(cx + cos * rTop, y1, cz + sin * rTop));
+                uvs.Add(new Vector2(u, uvMax.y));
+            }
+
+            for (int i = 0; i < segs; i++)
+            {
+                int a = baseV + i;
+                int b = baseV + i + 1;
+                int c = baseV + ringVerts + i + 1;
+                int d = baseV + ringVerts + i;
+                tris.Add(a); tris.Add(c); tris.Add(b);
+                tris.Add(a); tris.Add(d); tris.Add(c);
+            }
+
+            // Top & Bottom caps
+            int topCenter = verts.Count;
+            verts.Add(new Vector3(cx, y1, cz));
+            uvs.Add((uvMin + uvMax) * 0.5f);
+            for (int i = 0; i < segs; i++)
+            {
+                tris.Add(topCenter);
+                tris.Add(baseV + ringVerts + i + 1);
+                tris.Add(baseV + ringVerts + i);
+            }
+
+            int botCenter = verts.Count;
+            verts.Add(new Vector3(cx, y0, cz));
+            uvs.Add((uvMin + uvMax) * 0.5f);
+            for (int i = 0; i < segs; i++)
+            {
+                tris.Add(botCenter);
+                tris.Add(baseV + i);
+                tris.Add(baseV + i + 1);
+            }
+        }
+
+        private static void AppendUVSphere(
+            List<Vector3> verts,
+            List<Vector2> uvs,
+            List<int> tris,
+            Vector3 center,
+            float radius,
+            int latSegs,
+            int lonSegs,
+            Vector2 uvMin,
+            Vector2 uvMax)
+        {
+            int baseV = verts.Count;
+            int ringVerts = lonSegs + 1;
+
+            for (int lat = 0; lat <= latSegs; lat++)
+            {
+                float vFrac = lat / (float)latSegs;
+                float phi = vFrac * Mathf.PI; // 0 = north pole (+Y), PI = south pole (-Y)
+                float sinPhi = Mathf.Sin(phi);
+                float cosPhi = Mathf.Cos(phi);
+                float vCoord = Mathf.Lerp(uvMax.y, uvMin.y, vFrac);
+
+                for (int lon = 0; lon <= lonSegs; lon++)
+                {
+                    float uFrac = lon / (float)lonSegs;
+                    float theta = uFrac * Mathf.PI * 2f;
+                    Vector3 n = new Vector3(sinPhi * Mathf.Cos(theta), cosPhi, sinPhi * Mathf.Sin(theta));
+                    verts.Add(center + n * radius);
+                    uvs.Add(new Vector2(Mathf.Lerp(uvMin.x, uvMax.x, uFrac), vCoord));
+                }
+            }
+
+            for (int lat = 0; lat < latSegs; lat++)
+            {
+                int rowA = baseV + lat * ringVerts;
+                int rowB = baseV + (lat + 1) * ringVerts;
+                for (int lon = 0; lon < lonSegs; lon++)
+                {
+                    int a = rowA + lon;
+                    int b = rowA + lon + 1;
+                    int c = rowB + lon + 1;
+                    int d = rowB + lon;
+                    tris.Add(a); tris.Add(b); tris.Add(c);
+                    tris.Add(a); tris.Add(c); tris.Add(d);
+                }
             }
         }
     }

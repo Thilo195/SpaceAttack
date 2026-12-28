@@ -321,6 +321,37 @@ namespace VoxelStarship.EditorTools
                 return d;
             }
 
+            // Larger structural armor blocks for rapid capital ship construction
+            EnsureBlock("hull_cube_2x1x1", d =>
+            {
+                d.Category = BlockCategory.Hull;
+                d.Dimensions = new Vector3Int(2, 1, 1);
+                d.Mass = 36f;
+                d.MaxHealth = 1120f;
+                d.ArmorValue = 48f;
+                d.BuildTimeSeconds = 2f;
+            });
+
+            EnsureBlock("hull_cube_2x2x1", d =>
+            {
+                d.Category = BlockCategory.Hull;
+                d.Dimensions = new Vector3Int(2, 2, 1);
+                d.Mass = 72f;
+                d.MaxHealth = 2240f;
+                d.ArmorValue = 48f;
+                d.BuildTimeSeconds = 4f;
+            });
+
+            EnsureBlock("hull_cube_2x2x2", d =>
+            {
+                d.Category = BlockCategory.Hull;
+                d.Dimensions = new Vector3Int(2, 2, 2);
+                d.Mass = 144f;
+                d.MaxHealth = 4480f;
+                d.ArmorValue = 48f;
+                d.BuildTimeSeconds = 8f;
+            });
+
             // Fragile non-explosive Shell Conveyor (links Shell Ammo Depots to Artillery/Capital/Flak ammo ports)
             EnsureBlock("ammo_conveyor_1x1x1", d =>
             {
@@ -952,6 +983,117 @@ namespace VoxelStarship.EditorTools
                 d.BuildTimeSeconds = 4.5f;
             });
 
+            // 2H. Large BAR-Style Fusion Reactors (2x2x2, 3x3x3, 5x5x5) & Reactor Multistructure Hub + Upgrades
+            EnsureBlock("reactor_fusion_medium_2x2x2", d =>
+            {
+                d.DisplayName = "Medium Fusion Reactor (2x2x2)";
+                d.Category = BlockCategory.Reactor;
+                d.Dimensions = new Vector3Int(2, 2, 2);
+                d.PowerGeneration = 960f;
+                d.HeatGeneration = 110f;
+                d.CommandPointCost = 2;
+                d.IsVolatile = true;
+                d.Mass = 140f;
+                d.MaxHealth = 720f;
+                d.ArmorValue = 10f;
+                d.Cost = new ResourceCost { Steel = 90, Copper = 110, Titanium = 65, Uranium = 45 };
+                d.BuildTimeSeconds = 6f;
+            });
+
+            EnsureBlock("reactor_fusion_heavy_3x3x3", d =>
+            {
+                d.DisplayName = "Heavy Fusion Reactor (3x3x3)";
+                d.Category = BlockCategory.Reactor;
+                d.Dimensions = new Vector3Int(3, 3, 3);
+                d.PowerGeneration = 4320f;
+                d.HeatGeneration = 360f;
+                d.CommandPointCost = 4;
+                d.IsVolatile = true;
+                d.Mass = 400f;
+                d.MaxHealth = 1850f;
+                d.ArmorValue = 14f;
+                d.Cost = new ResourceCost { Steel = 240, Copper = 280, Titanium = 190, Uranium = 130 };
+                d.BuildTimeSeconds = 14f;
+            });
+
+            EnsureBlock("reactor_fusion_capital_5x5x5", d =>
+            {
+                d.DisplayName = "Capital Fusion Core (5x5x5)";
+                d.Category = BlockCategory.Reactor;
+                d.Dimensions = new Vector3Int(5, 5, 5);
+                d.PowerGeneration = 28000f;
+                d.HeatGeneration = 1500f;
+                d.CommandPointCost = 6;
+                d.IsVolatile = true;
+                d.Mass = 1500f;
+                d.MaxHealth = 5400f;
+                d.ArmorValue = 18f;
+                d.Cost = new ResourceCost { Steel = 760, Copper = 880, Titanium = 680, Uranium = 480 };
+                d.BuildTimeSeconds = 28f;
+            });
+
+            EnsureBlock("reactor_hub_1x1x1", d =>
+            {
+                d.DisplayName = "Reactor Manifold Hub";
+                d.Category = BlockCategory.Utility;
+                d.IsMultistructureHub = true;
+                d.UpgradeTarget = BlockUpgradeTarget.Reactor;
+                d.BuiltInPowerTransferCapacity = 1200f;
+                d.Mass = 16f;
+                d.MaxHealth = 150f;
+                d.ArmorValue = 10f;
+                d.Cost = new ResourceCost { Steel = 16, Copper = 22, Titanium = 14 };
+                d.BuildTimeSeconds = 2.5f;
+            });
+
+            EnsureBlock("upgrade_reactor_output_1x1x1", d =>
+            {
+                d.DisplayName = "Reactor Overcharger (+25% / max +55MW)";
+                d.Category = BlockCategory.Utility;
+                d.UpgradeTarget = BlockUpgradeTarget.Reactor;
+                d.ReactorUpgradeStat = ReactorUpgradeStat.PowerOutput;
+                d.UpgradeBonusValue = 0.25f;
+                d.UpgradeMaxFlatGain = 55f;
+                d.HeatGeneration = 14f;
+                d.Mass = 20f;
+                d.MaxHealth = 115f;
+                d.ArmorValue = 8f;
+                d.Cost = new ResourceCost { Steel = 22, Copper = 28, Titanium = 22, Uranium = 6 };
+                d.BuildTimeSeconds = 4f;
+            });
+
+            EnsureBlock("upgrade_reactor_cooling_1x1x1", d =>
+            {
+                d.DisplayName = "Reactor Cryo Cooler (-25% Heat)";
+                d.Category = BlockCategory.Utility;
+                d.UpgradeTarget = BlockUpgradeTarget.Reactor;
+                d.ReactorUpgradeStat = ReactorUpgradeStat.HeatCooling;
+                d.UpgradeBonusValue = 0.25f;
+                d.UpgradeMaxFlatGain = 25f;
+                d.HeatDissipation = 22f;
+                d.Mass = 18f;
+                d.MaxHealth = 115f;
+                d.ArmorValue = 8f;
+                d.Cost = new ResourceCost { Steel = 20, Copper = 26, Titanium = 20 };
+                d.BuildTimeSeconds = 3.5f;
+            });
+
+            EnsureBlock("upgrade_reactor_containment_1x1x1", d =>
+            {
+                d.DisplayName = "Containment Coil (+30% HP / -Blast)";
+                d.Category = BlockCategory.Utility;
+                d.UpgradeTarget = BlockUpgradeTarget.Reactor;
+                d.ReactorUpgradeStat = ReactorUpgradeStat.Containment;
+                d.UpgradeBonusValue = 0.30f;
+                d.UpgradeMaxFlatGain = 240f;
+                d.HeatGeneration = 4f;
+                d.Mass = 24f;
+                d.MaxHealth = 160f;
+                d.ArmorValue = 14f;
+                d.Cost = new ResourceCost { Steel = 28, Copper = 22, Titanium = 30, Uranium = 4 };
+                d.BuildTimeSeconds = 4.5f;
+            });
+
             // 3. Register new blocks into BlockCatalog.asset if missing
             var catalog = AssetDatabase.LoadAssetAtPath<BlockCatalogSO>(CatalogPath);
             if (catalog != null)
@@ -987,7 +1129,18 @@ namespace VoxelStarship.EditorTools
                 string id = (def.BlockId ?? def.name ?? string.Empty).ToLowerInvariant();
                 bool dirty = false;
 
-                if (id.Contains("cockpit") && def.CommandPointGeneration == 0)
+                bool isHubOrUpgrade = def.IsMultistructureHub
+                                      || def.UpgradeTarget != BlockUpgradeTarget.None
+                                      || id.Contains("hub")
+                                      || id.Contains("upgrade");
+
+                if (isHubOrUpgrade)
+                {
+                    if (def.Category != BlockCategory.Utility) { def.Category = BlockCategory.Utility; dirty = true; }
+                    if (id.Contains("shield") && def.CommandPointCost == 3) { def.CommandPointCost = 0; dirty = true; }
+                    if (id.Contains("reactor") && def.PowerGeneration > 0f) { def.PowerGeneration = 0f; dirty = true; }
+                }
+                else if (id.Contains("cockpit") && def.CommandPointGeneration == 0)
                 {
                     def.CommandPointGeneration = 16;
                     if (def.PowerGeneration < 15f) def.PowerGeneration = 15f;
@@ -1120,6 +1273,9 @@ namespace VoxelStarship.EditorTools
 
                 // Armor & Slopes: thick, high HP & high armor so capital duels last 30-90s of real armor stripping
                 if (id == "hull_cube_1x1x1") { if (ApplyBlockStats(d, 18f, 560f, 48f, 0f)) changed = true; }
+                else if (id == "hull_cube_2x1x1") { if (ApplyBlockStats(d, 36f, 1120f, 48f, 0f)) changed = true; }
+                else if (id == "hull_cube_2x2x1") { if (ApplyBlockStats(d, 72f, 2240f, 48f, 0f)) changed = true; }
+                else if (id == "hull_cube_2x2x2") { if (ApplyBlockStats(d, 144f, 4480f, 48f, 0f)) changed = true; }
                 else if (id == "slope_1x1x1") { if (ApplyBlockStats(d, 14f, 440f, 46f, 22f)) changed = true; }
                 else if (id == "slope_2x1x1") { if (ApplyBlockStats(d, 28f, 880f, 50f, 28f)) changed = true; }
                 else if (id == "slope_3x1x1") { if (ApplyBlockStats(d, 42f, 1280f, 52f, 32f)) changed = true; }
@@ -1130,8 +1286,17 @@ namespace VoxelStarship.EditorTools
                 // Internal Systems: fragile & lighter — must be protected inside armor!
                 else if (id.Contains("cockpit")) { if (ApplyBlockStats(d, 16f, 320f, 18f)) changed = true; }
                 else if (id.Contains("command_bridge")) { if (ApplyBlockStats(d, 64f, 920f, 24f)) changed = true; }
+                else if (id == "reactor_fusion_medium_2x2x2") { if (ApplyBlockStats(d, 140f, 720f, 10f)) changed = true; }
+                else if (id == "reactor_fusion_heavy_3x3x3") { if (ApplyBlockStats(d, 400f, 1850f, 14f)) changed = true; }
+                else if (id == "reactor_fusion_capital_5x5x5") { if (ApplyBlockStats(d, 1500f, 5400f, 18f)) changed = true; }
+                else if (id == "reactor_hub_1x1x1") { if (ApplyBlockStats(d, 16f, 150f, 10f)) changed = true; }
+                else if (id == "upgrade_reactor_output_1x1x1") { if (ApplyBlockStats(d, 20f, 115f, 8f)) changed = true; }
+                else if (id == "upgrade_reactor_cooling_1x1x1") { if (ApplyBlockStats(d, 18f, 115f, 8f)) changed = true; }
+                else if (id == "upgrade_reactor_containment_1x1x1") { if (ApplyBlockStats(d, 24f, 160f, 14f)) changed = true; }
                 else if (id.Contains("reactor")) { if (ApplyBlockStats(d, 22f, 140f, 6f)) changed = true; }
                 else if (id == "shield_dreadnought_2x2x2") { if (ApplyBlockStats(d, 160f, 950f, 16f)) changed = true; }
+                else if (id == "shield_titan_3x3x3") { if (ApplyBlockStats(d, 480f, 2600f, 22f)) changed = true; }
+                else if (id == "shield_citadel_4x4x4") { if (ApplyBlockStats(d, 1150f, 6200f, 28f)) changed = true; }
                 else if (id.Contains("shield_hub")) { if (ApplyBlockStats(d, 14f, 130f, 10f)) changed = true; }
                 else if (id.Contains("upgrade_shield")) { if (ApplyBlockStats(d, 18f, 105f, 8f)) changed = true; }
                 else if (id.Contains("shield"))
@@ -1139,7 +1304,9 @@ namespace VoxelStarship.EditorTools
                     if (ApplyBlockStats(d, 20f, 160f, 8f)) changed = true;
                     if (d.ShieldCapacity < 450f) { d.ShieldCapacity = 480f; EditorUtility.SetDirty(d); changed = true; }
                 }
-                else if (id.Contains("conveyor")) { if (ApplyBlockStats(d, 5f, 45f, 2f)) changed = true; }
+                else if (id.Contains("conveyor") || id.Contains("fuel_pipe")) { if (ApplyBlockStats(d, 5f, 45f, 2f)) changed = true; }
+                else if (id == "fuel_depot_large_2x2x2") { if (ApplyBlockStats(d, 140f, 680f, 12f)) changed = true; }
+                else if (id.Contains("fuel_depot")) { if (ApplyBlockStats(d, 20f, 120f, 6f)) changed = true; }
                 else if (id.Contains("ammo_depot") || id.Contains("rocket_depot")) { if (ApplyBlockStats(d, 18f, 110f, 4f)) changed = true; }
                 else if (id.Contains("power_conduit")) { if (ApplyBlockStats(d, 10f, 130f, 8f)) changed = true; }
                 else if (id.Contains("energy_hub")) { if (ApplyBlockStats(d, 14f, 130f, 10f)) changed = true; }
@@ -1163,6 +1330,11 @@ namespace VoxelStarship.EditorTools
                     if (ApplyBlockStats(d, 980f, 4800f, 26f)) changed = true;
                     if (Mathf.Abs(d.ThrusterRampUpSeconds - 6.0f) > 0.05f) { d.ThrusterRampUpSeconds = 6.0f; EditorUtility.SetDirty(d); changed = true; }
                 }
+                else if (id == "engine_leviathan_5x5x12")
+                {
+                    if (ApplyBlockStats(d, 2800f, 14500f, 34f)) changed = true;
+                    if (Mathf.Abs(d.ThrusterRampUpSeconds - 9.5f) > 0.05f) { d.ThrusterRampUpSeconds = 9.5f; EditorUtility.SetDirty(d); changed = true; }
+                }
                 else if (id.Contains("engine"))
                 {
                     if (ApplyBlockStats(d, 24f, 200f, 10f)) changed = true;
@@ -1180,15 +1352,35 @@ namespace VoxelStarship.EditorTools
                     if (ApplyBlockStats(d, 22f, 210f, 12f)) changed = true;
                     if (ApplyWeaponCombat(d.WeaponDefinition, 34f, 6f, 0f)) changed = true;
                 }
+                else if (id == "turret_heavy_laser_2x3x2")
+                {
+                    if (ApplyBlockStats(d, 140f, 1100f, 18f)) changed = true;
+                    if (ApplyWeaponCombat(d.WeaponDefinition, 95f, 28f, 2.8f)) changed = true;
+                }
                 else if (id.Contains("turret_laser"))
                 {
                     if (ApplyBlockStats(d, 24f, 220f, 12f)) changed = true;
                     if (ApplyWeaponCombat(d.WeaponDefinition, 20f, 10f, 0.8f)) changed = true;
                 }
+                else if (id == "turret_heavy_missile_2x2x2")
+                {
+                    if (ApplyBlockStats(d, 135f, 980f, 18f)) changed = true;
+                    if (ApplyWeaponCombat(d.WeaponDefinition, 135f, 36f, 4.2f)) changed = true;
+                }
                 else if (id.Contains("launcher") || id.Contains("missile"))
                 {
                     if (ApplyBlockStats(d, 26f, 230f, 12f)) changed = true;
                     if (ApplyWeaponCombat(d.WeaponDefinition, 65f, 16f, 1.8f)) changed = true;
+                }
+                else if (id == "turret_dreadnought_railgun_5x4x5")
+                {
+                    if (ApplyBlockStats(d, 1650f, 9500f, 36f)) changed = true;
+                    if (ApplyWeaponCombat(d.WeaponDefinition, 1150f, 78f, 11f)) changed = true;
+                }
+                else if (id == "laser_spinal_nova_3x3x8")
+                {
+                    if (ApplyBlockStats(d, 1400f, 7800f, 32f)) changed = true;
+                    if (ApplyWeaponCombat(d.WeaponDefinition, 2400f, 95f, 14f)) changed = true;
                 }
                 else if (id.Contains("capital_cannon"))
                 {
@@ -1209,6 +1401,18 @@ namespace VoxelStarship.EditorTools
                 {
                     if (ApplyBlockStats(d, 175f, 1450f, 24f)) changed = true;
                     if (ApplyWeaponCombat(d.WeaponDefinition, 310f, 38f, 4.2f)) changed = true;
+                }
+
+                // Ensure every percentage-based upgrade module carries an explicit flat-gain cap
+                if (!d.IsMultistructureHub && d.UpgradeTarget != BlockUpgradeTarget.None && d.UpgradeMaxFlatGain <= 0.001f)
+                {
+                    float defaultCap = WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(d);
+                    if (defaultCap > 0.001f)
+                    {
+                        d.UpgradeMaxFlatGain = defaultCap;
+                        EditorUtility.SetDirty(d);
+                        changed = true;
+                    }
                 }
             }
 
@@ -1293,12 +1497,22 @@ namespace VoxelStarship.EditorTools
             if (id.Contains("upgrade_thruster_efficiency")) return VisualProfile.ThrusterUpgradeEfficiency;
             if (id.Contains("upgrade_thruster_vector")) return VisualProfile.ThrusterUpgradeVector;
             if (id.Contains("engine") || id.Contains("thruster") || def.Category == BlockCategory.Engine) return VisualProfile.Engine;
+            if (id.Contains("reactor_hub")) return VisualProfile.EnergyHub;
+            if (id.Contains("upgrade_reactor_output")) return VisualProfile.EnergyUpgradeDamage;
+            if (id.Contains("upgrade_reactor_cooling")) return VisualProfile.ThrusterUpgradeEfficiency;
+            if (id.Contains("upgrade_reactor_containment")) return VisualProfile.ShieldUpgradeResist;
             if (id.Contains("reactor") || def.Category == BlockCategory.Reactor) return VisualProfile.Reactor;
             if (id.Contains("shield_hub")) return VisualProfile.ShieldHub;
             if (id.Contains("upgrade_shield_capacity")) return VisualProfile.ShieldUpgradeCap;
             if (id.Contains("upgrade_shield_regen")) return VisualProfile.ShieldUpgradeRegen;
             if (id.Contains("upgrade_shield_resist")) return VisualProfile.ShieldUpgradeResist;
             if (id.Contains("upgrade_shield_reboot")) return VisualProfile.ShieldUpgradeReboot;
+            if (id.Contains("fuel_pipe")) return VisualProfile.AmmoConveyor;
+            if (id.Contains("fuel_depot")) return VisualProfile.AmmoDepot;
+            if (id.Contains("dreadnought_railgun")) return VisualProfile.TurretArtillery;
+            if (id.Contains("spinal_nova")) return VisualProfile.FixedLaserArray;
+            if (id.Contains("heavy_laser")) return VisualProfile.TurretLaser;
+            if (id.Contains("heavy_missile")) return VisualProfile.TurretMissile;
             if (id.Contains("shield") || def.Category == BlockCategory.Shield) return VisualProfile.Shield;
             if (id.Contains("rocket") && id.Contains("conveyor")) return VisualProfile.RocketConveyor;
             if (id.Contains("rocket") && id.Contains("depot")) return VisualProfile.RocketDepot;

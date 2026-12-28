@@ -7,17 +7,18 @@ namespace VoxelStarship.EditorMode
     public enum SymmetryMode
     {
         Off = 0,
-        XZero = 1,  // Mirror plane at world X = 0.0 (odd width; x=0 is centerline)
-        XHalf = 2   // Mirror plane at world X = 0.5 (even width; x=0 mirrors to x=1)
+        XZero = 1,  // Mirror plane at axis = 0.0 (odd width; cell 0 is centerline / single middle)
+        XHalf = 2   // Mirror plane at axis = 0.5 (even width; cell 0 mirrors to cell 1 / double middle)
     }
 
     public struct SymmetryConfig
     {
         public SymmetryMode XMode;
-        public bool MirrorY;
+        public SymmetryMode YMode;
         public bool MirrorZ;
 
         public bool MirrorX => XMode != SymmetryMode.Off;
+        public bool MirrorY => YMode != SymmetryMode.Off;
         public bool HasAnyMirror => MirrorX || MirrorY || MirrorZ;
     }
 
@@ -34,9 +35,14 @@ namespace VoxelStarship.EditorMode
 
     public static class SymmetryHelper
     {
-        public static float GetMirrorPlaneWorldX(SymmetryMode mode, float gridScale)
+        public static float GetMirrorPlaneWorldOffset(SymmetryMode mode, float gridScale)
         {
             return mode == SymmetryMode.XHalf ? 0.5f * gridScale : 0f;
+        }
+
+        public static float GetMirrorPlaneWorldX(SymmetryMode mode, float gridScale)
+        {
+            return GetMirrorPlaneWorldOffset(mode, gridScale);
         }
 
         public static Vector3Int MirrorCell(Vector3Int cell, SymmetryMode mode)
@@ -46,10 +52,10 @@ namespace VoxelStarship.EditorMode
             return new Vector3Int(mirrorSum - cell.x, cell.y, cell.z);
         }
 
-        public static Vector3Int MirrorCellAxes(Vector3Int cell, bool flipX, bool flipY, bool flipZ, bool xHalf)
+        public static Vector3Int MirrorCellAxes(Vector3Int cell, bool flipX, bool flipY, bool flipZ, bool xHalf, bool yHalf = false)
         {
             int x = flipX ? ((xHalf ? 1 : 0) - cell.x) : cell.x;
-            int y = flipY ? -cell.y : cell.y;
+            int y = flipY ? ((yHalf ? 1 : 0) - cell.y) : cell.y;
             int z = flipZ ? -cell.z : cell.z;
             return new Vector3Int(x, y, z);
         }
@@ -60,6 +66,7 @@ namespace VoxelStarship.EditorMode
             if (!config.HasAnyMirror) return result;
 
             bool xHalf = config.XMode == SymmetryMode.XHalf;
+            bool yHalf = config.YMode == SymmetryMode.XHalf;
             var seen = new HashSet<Vector3Int> { cell };
 
             for (int mask = 1; mask < 8; mask++)
@@ -71,7 +78,7 @@ namespace VoxelStarship.EditorMode
                 if (fy && !config.MirrorY) continue;
                 if (fz && !config.MirrorZ) continue;
 
-                Vector3Int mc = MirrorCellAxes(cell, fx, fy, fz, xHalf);
+                Vector3Int mc = MirrorCellAxes(cell, fx, fy, fz, xHalf, yHalf);
                 if (seen.Add(mc)) result.Add(mc);
             }
             return result;
@@ -176,6 +183,7 @@ namespace VoxelStarship.EditorMode
             if (!config.HasAnyMirror || def == null) return results;
 
             bool xHalf = config.XMode == SymmetryMode.XHalf;
+            bool yHalf = config.YMode == SymmetryMode.XHalf;
             var origCells = new List<Vector3Int>(def.Dimensions.x * def.Dimensions.y * def.Dimensions.z);
             GridMath.GetOccupiedCells(origin, def.Dimensions, rotation, origCells);
             var origSet = new HashSet<Vector3Int>(origCells);
@@ -197,7 +205,7 @@ namespace VoxelStarship.EditorMode
                 int overlapCount = 0;
                 for (int i = 0; i < origCells.Count; i++)
                 {
-                    Vector3Int mc = MirrorCellAxes(origCells[i], fx, fy, fz, xHalf);
+                    Vector3Int mc = MirrorCellAxes(origCells[i], fx, fy, fz, xHalf, yHalf);
                     mirroredMin = Vector3Int.Min(mirroredMin, mc);
                     if (origSet.Contains(mc)) overlapCount++;
                 }

@@ -16,6 +16,8 @@ namespace VoxelStarship.EditorMode
         [SerializeField] private Color invalidTint = new Color(1.0f, 0.30f, 0.28f, 0.65f);
         [SerializeField] private Color validOutlineColor = new Color(0.45f, 0.92f, 1.0f, 0.92f);
         [SerializeField] private Color invalidOutlineColor = new Color(1.0f, 0.22f, 0.20f, 0.95f);
+        [SerializeField] private Color lockedValidTint = new Color(1.0f, 0.92f, 0.55f, 0.76f);
+        [SerializeField] private Color lockedValidOutlineColor = new Color(1.0f, 0.80f, 0.18f, 0.98f);
         [SerializeField] private Color inspectOutlineColor = new Color(0.95f, 0.88f, 0.35f, 0.95f);
 
         private Material _primaryMat;
@@ -77,7 +79,7 @@ namespace VoxelStarship.EditorMode
             RebuildGhost(ref _primaryGhost, def, _primaryMat, "GhostPrimary", mirrored);
         }
 
-        public void UpdateTransform(Vector3Int gridOrigin, Int3 rotation, float gridScale, bool isValid)
+        public void UpdateTransform(Vector3Int gridOrigin, Int3 rotation, float gridScale, bool isValid, bool isLocked = false)
         {
             if (_primaryGhost == null || _primaryDef == null) return;
 
@@ -88,21 +90,22 @@ namespace VoxelStarship.EditorMode
             _primaryGhost.transform.rotation = worldRot;
             _primaryGhost.transform.localScale = Vector3.one * (gridScale * 1.004f);
 
-            Color c = isValid ? validTint : invalidTint;
+            Color c = isValid ? (isLocked ? lockedValidTint : validTint) : invalidTint;
             _primaryMat.SetColor(BaseColorId, c);
             _primaryMat.SetColor(ColorId, c);
 
-            UpdateBoxOutline(_primaryOutline, worldPos, worldRot, _primaryDef.Dimensions, gridScale, isValid ? validOutlineColor : invalidOutlineColor);
+            Color outCol = isValid ? (isLocked ? lockedValidOutlineColor : validOutlineColor) : invalidOutlineColor;
+            UpdateBoxOutline(_primaryOutline, worldPos, worldRot, _primaryDef.Dimensions, gridScale, outCol);
         }
 
-        public void UpdateMirroredTransform(BlockDefinitionSO def, Vector3Int gridOrigin, Int3 rotation, float gridScale, bool isValid)
+        public void UpdateMirroredTransform(BlockDefinitionSO def, Vector3Int gridOrigin, Int3 rotation, float gridScale, bool isValid, bool isLocked = false)
         {
             if (def == null) { HideMirrored(); return; }
-            UpdateMirroredSlot(0, def, gridOrigin, rotation, gridScale, isValid);
+            UpdateMirroredSlot(0, def, gridOrigin, rotation, gridScale, isValid, mirrored: false, isLocked: isLocked);
             for (int i = 1; i < MaxMirroredGhosts; i++) HideMirroredSlot(i);
         }
 
-        public void UpdateMirroredTransforms(System.Collections.Generic.IReadOnlyList<MirroredPlacement> mirrors, float gridScale, bool isValid)
+        public void UpdateMirroredTransforms(System.Collections.Generic.IReadOnlyList<MirroredPlacement> mirrors, float gridScale, bool isValid, bool isLocked = false)
         {
             if (mirrors == null || mirrors.Count == 0)
             {
@@ -115,7 +118,7 @@ namespace VoxelStarship.EditorMode
             {
                 MirroredPlacement m = mirrors[i];
                 if (m.HasMirror && m.Definition != null)
-                    UpdateMirroredSlot(i, m.Definition, m.Origin, m.Rotation, gridScale, isValid, m.IsMirrored);
+                    UpdateMirroredSlot(i, m.Definition, m.Origin, m.Rotation, gridScale, isValid, m.IsMirrored, isLocked);
                 else
                     HideMirroredSlot(i);
             }
@@ -123,7 +126,7 @@ namespace VoxelStarship.EditorMode
                 HideMirroredSlot(i);
         }
 
-        private void UpdateMirroredSlot(int slot, BlockDefinitionSO def, Vector3Int gridOrigin, Int3 rotation, float gridScale, bool isValid, bool mirrored = false)
+        private void UpdateMirroredSlot(int slot, BlockDefinitionSO def, Vector3Int gridOrigin, Int3 rotation, float gridScale, bool isValid, bool mirrored = false, bool isLocked = false)
         {
             if (_mirroredDefs[slot] != def || _mirroredFlags[slot] != mirrored || _mirroredGhosts[slot] == null)
             {
@@ -141,11 +144,12 @@ namespace VoxelStarship.EditorMode
             _mirroredGhosts[slot].transform.rotation = worldRot;
             _mirroredGhosts[slot].transform.localScale = Vector3.one * (gridScale * 1.004f);
 
-            Color c = isValid ? validTint : invalidTint;
+            Color c = isValid ? (isLocked ? lockedValidTint : validTint) : invalidTint;
             _mirroredMat.SetColor(BaseColorId, c);
             _mirroredMat.SetColor(ColorId, c);
 
-            UpdateBoxOutline(_mirroredOutlines[slot], worldPos, worldRot, def.Dimensions, gridScale, isValid ? validOutlineColor : invalidOutlineColor);
+            Color outCol = isValid ? (isLocked ? lockedValidOutlineColor : validOutlineColor) : invalidOutlineColor;
+            UpdateBoxOutline(_mirroredOutlines[slot], worldPos, worldRot, def.Dimensions, gridScale, outCol);
         }
 
         private void HideMirroredSlot(int slot)

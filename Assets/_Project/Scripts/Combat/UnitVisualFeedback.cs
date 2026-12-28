@@ -59,7 +59,11 @@ namespace VoxelStarship.Combat
 
         private void OnDestroy()
         {
-            if (_lineMat != null) Destroy(_lineMat);
+            if (_lineMat != null)
+            {
+                if (Application.isPlaying) Destroy(_lineMat);
+                else DestroyImmediate(_lineMat);
+            }
         }
 
         private void LateUpdate()

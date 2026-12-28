@@ -86,8 +86,12 @@ namespace VoxelStarship.Core
         public ShieldUpgradeStat ShieldUpgradeStat = ShieldUpgradeStat.None;
         [Tooltip("Specific thruster stat enhanced by this thruster upgrade module.")]
         public ThrusterUpgradeStat ThrusterUpgradeStat = ThrusterUpgradeStat.None;
+        [Tooltip("Specific reactor stat enhanced by this reactor upgrade module.")]
+        public ReactorUpgradeStat ReactorUpgradeStat = ReactorUpgradeStat.None;
         [Tooltip("Additive bonus value (e.g. 0.25 for +25% Range/FireRate/Damage, or 18 for +18 Armor Pen).")]
         public float UpgradeBonusValue = 0f;
+        [Tooltip("Optional upper bound on flat stat gain per upgrade module (0 = uncapped). Prevents a 1x1x1 module from giving an overpowered % boost to massive capital systems.")]
+        public float UpgradeMaxFlatGain = 0f;
         [Tooltip("Additional per-shot power cost multiplier added to connected energy weapons (e.g. 0.20 = +20% shot power).")]
         public float UpgradeShotPowerMultiplier = 0f;
 

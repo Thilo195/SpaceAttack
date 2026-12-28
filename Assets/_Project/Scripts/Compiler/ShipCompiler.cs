@@ -44,8 +44,16 @@ namespace VoxelStarship.Compiler
 
         private void OnDestroy()
         {
-            if (_runtimeDynamicMat != null) Destroy(_runtimeDynamicMat);
-            if (_runtimeThrusterParticleMat != null) Destroy(_runtimeThrusterParticleMat);
+            if (_runtimeDynamicMat != null)
+            {
+                if (Application.isPlaying) Destroy(_runtimeDynamicMat);
+                else DestroyImmediate(_runtimeDynamicMat);
+            }
+            if (_runtimeThrusterParticleMat != null)
+            {
+                if (Application.isPlaying) Destroy(_runtimeThrusterParticleMat);
+                else DestroyImmediate(_runtimeThrusterParticleMat);
+            }
         }
 
         public CompiledShip CompileShip(
@@ -114,6 +122,23 @@ namespace VoxelStarship.Compiler
                 }
             }
 
+            // Pre-pass: Reactor multistructure upgrades & Fuel logistics so fueled/upgraded MW feeds into PowerNetworkSolver
+            var reactorPreNodes = new List<LogisticsBlockNode>(resolvedBlocks.Count);
+            for (int i = 0; i < resolvedBlocks.Count; i++)
+            {
+                var (def, data, cells) = resolvedBlocks[i];
+                Vector3Int[] feedCells = GridMath.GetFeedPortCells(data.Position, def, data.Rotation, cells);
+                reactorPreNodes.Add(new LogisticsBlockNode
+                {
+                    BlockIndex = i,
+                    Definition = def,
+                    OccupiedCells = feedCells,
+                    PowerEfficiency = 1f
+                });
+            }
+            WeaponLogisticsResult reactorPre = WeaponLogisticsSolver.SolveReactorPrePass(reactorPreNodes);
+            Dictionary<int, ReactorUpgradeModifiers> reactorUpgrades = reactorPre.ReactorUpgrades;
+
             var powerNodes = new List<PowerBlockNode>(resolvedBlocks.Count);
             float momentOfInertia = 0f;
             int commandProvided = 0;
@@ -125,6 +150,9 @@ namespace VoxelStarship.Compiler
                 float heatMult = (def.HeatGeneration > 0f && IsBlockCompletelyEnclosed(i, cells, occupancyMap, resolvedBlocks))
                     ? enclosedHeatEfficiency
                     : 1f;
+                ReactorUpgradeModifiers rMods = reactorUpgrades.TryGetValue(i, out var rm) ? rm : ReactorUpgradeModifiers.Identity;
+                bool isUnfedReactor = def.Category == BlockCategory.Reactor && reactorPre.UnfedReactorIndices.Contains(i);
+                float effectivePowerGen = isUnfedReactor ? 0f : (def.PowerGeneration + rMods.BonusPowerMW) * heatMult;
 
                 Vector3Int[] feedCells = GridMath.GetFeedPortCells(data.Position, def, data.Rotation, cells);
 
@@ -133,7 +161,7 @@ namespace VoxelStarship.Compiler
                     BlockIndex = i,
                     Definition = def,
                     OccupiedCells = feedCells,
-                    EffectivePowerGeneration = def.PowerGeneration * heatMult,
+                    EffectivePowerGeneration = effectivePowerGen,
                     PowerDemand = def.PowerConsumption
                 });
 
@@ -225,10 +253,12 @@ namespace VoxelStarship.Compiler
             float powerGen = powerNet.TotalPowerGeneration;
             float powerConsume = powerNet.ConnectedPowerDemand;
             float totalAmmo = 0f;
+            float totalFuel = 0f;
             float totalGyroTorque = 0f;
 
             Bounds overallBounds = new Bounds(Vector3.zero, Vector3.zero);
             bool boundsInitialized = false;
+            var allLocalCellCenters = new List<Vector3>(resolvedBlocks.Count * 2);
 
             for (int i = 0; i < resolvedBlocks.Count; i++)
             {
@@ -240,6 +270,7 @@ namespace VoxelStarship.Compiler
                 for (int c = 0; c < cells.Length; c++)
                 {
                     Vector3 localCellPos = forwardAlign * (GridMath.GridToWorld(cells[c], gridScale) - comOffset);
+                    allLocalCellCenters.Add(localCellPos);
                     blockAvgLocalPos += localCellPos;
                     Bounds cellBounds = new Bounds(localCellPos, Vector3.one * gridScale);
                     if (!boundsInitialized)
@@ -255,7 +286,9 @@ namespace VoxelStarship.Compiler
                 blockAvgLocalPos /= cells.Length;
 
                 // Accumulate defensive & resource stats
-                totalHullHp += def.MaxHealth;
+                ReactorUpgradeModifiers rModsBlock = reactorUpgrades.TryGetValue(i, out var rmB) ? rmB : ReactorUpgradeModifiers.Identity;
+                float effectiveBlockMaxHp = def.MaxHealth + rModsBlock.BonusMaxHealth;
+                totalHullHp += effectiveBlockMaxHp;
                 float blockShield = 0f;
                 if (def.ShieldCapacity > 0.01f)
                 {
@@ -267,7 +300,13 @@ namespace VoxelStarship.Compiler
                     shieldResistWeightedSum += blockShield * Mathf.Clamp(sMods.DamageResistance, 0f, 0.55f);
                     shieldRebootWeightedSum += blockShield * (0.25f * Mathf.Clamp(sMods.RebootThresholdMult, 0.40f, 1f));
                 }
-                totalAmmo += def.AmmoCapacity;
+                if (def.AmmoCapacity > 0.01f)
+                {
+                    if (WeaponLogisticsSolver.ResolveDepotOrConveyorKind(def) == AmmoKind.Fuel)
+                        totalFuel += def.AmmoCapacity;
+                    else
+                        totalAmmo += def.AmmoCapacity;
+                }
 
                 if (def.Category == BlockCategory.Hull || def.Category == BlockCategory.Slope)
                 {
@@ -281,6 +320,7 @@ namespace VoxelStarship.Compiler
                 totalGyroTorque += blockGyroContrib;
                 TurretMount spawnedTurret = null;
                 EngineThruster spawnedEngine = null;
+                GameObject spawnedReactorGlow = null;
 
                 // Stage 1 vs Stage 2 routing
                 if (def.Category == BlockCategory.Weapon)
@@ -358,12 +398,30 @@ namespace VoxelStarship.Compiler
                 {
                     // Hull, Slope, Cockpit, Reactor, AmmoDepot, Shield, PowerConduit, Utility bake into unified static hull mesh
                     staticEntries.Add(new StaticBlockEntry { BlockIndex = i, Definition = def, Data = data });
+
+                    if (ProceduralBlockMesh.IsLargeSphereReactor(def))
+                    {
+                        var glowHost = new GameObject($"ReactorGlow_{def.BlockId}_{i}");
+                        glowHost.transform.SetParent(dynamicContainer, false);
+                        Vector3 localOrigin = forwardAlign * (GridMath.GridToWorld(data.Position, gridScale) - comOffset);
+                        glowHost.transform.localPosition = localOrigin;
+                        glowHost.transform.localRotation = forwardAlign * data.Rotation.ToQuaternion();
+                        glowHost.transform.localScale = Vector3.one * gridScale;
+                        ProceduralBlockMesh.BuildReactorGlowVisual(glowHost.transform, def.Dimensions);
+                        spawnedReactorGlow = glowHost;
+                    }
                 }
 
                 RuntimeAmmoPool depotPool = null;
                 if (def.AmmoCapacity > 0f && logistics.DepotToAmmoCluster.TryGetValue(i, out AmmoClusterInfo depotCluster))
                 {
                     clusterPools.TryGetValue(depotCluster.ClusterId, out depotPool);
+                }
+
+                RuntimeAmmoPool reactorFuelPool = null;
+                if (def.Category == BlockCategory.Reactor && logistics.ReactorToFuelCluster.TryGetValue(i, out AmmoClusterInfo fuelCluster))
+                {
+                    clusterPools.TryGetValue(fuelCluster.ClusterId, out reactorFuelPool);
                 }
 
                 runtimeBlocks.Add(new RuntimeBlockState
@@ -373,8 +431,8 @@ namespace VoxelStarship.Compiler
                     OccupiedGridCells = cells,
                     StructuralCells = GridMath.GetFeedPortCells(data.Position, def, data.Rotation, cells),
                     LocalCenterPos = blockAvgLocalPos,
-                    MaxHp = def.MaxHealth,
-                    CurrentHp = def.MaxHealth,
+                    MaxHp = effectiveBlockMaxHp,
+                    CurrentHp = effectiveBlockMaxHp,
                     ArmorValue = def.ArmorValue,
                     RicochetAngleBonus = def.RicochetAngleBonus,
                     OriginalColor = data.GetColor(),
@@ -384,8 +442,11 @@ namespace VoxelStarship.Compiler
                     PowerGenContribution = powerNodes[i].EffectivePowerGeneration,
                     AmmoCapacityContribution = def.AmmoCapacity,
                     LinkedAmmoPool = depotPool,
+                    LinkedFuelPool = reactorFuelPool,
                     LinkedTurret = spawnedTurret,
-                    LinkedEngine = spawnedEngine
+                    LinkedEngine = spawnedEngine,
+                    LinkedReactorGlow = spawnedReactorGlow,
+                    VolatileBlastRadiusMult = rModsBlock.BlastRadiusMultiplier
                 });
 
                 // Stage 3 volatile tracking
@@ -439,7 +500,7 @@ namespace VoxelStarship.Compiler
                 var shieldGo = new GameObject("ShieldEmitter");
                 shieldGo.transform.SetParent(shipGo.transform, false);
                 var shield = shieldGo.AddComponent<ShieldBubble>();
-                shield.Initialize(stats, compiled.LocalBounds);
+                shield.Initialize(stats, compiled.LocalBounds, allLocalCellCenters, gridScale);
                 compiled.Shield = shield;
             }
 
@@ -507,6 +568,8 @@ namespace VoxelStarship.Compiler
             stats.PowerRegenPerSec = netPower;
 
             stats.MaxAmmo = totalAmmo;
+            stats.MaxFuel = totalFuel;
+            stats.CurrentFuel = totalFuel;
             stats.BoundingRadius = Mathf.Max(1.5f, compiled.LocalBounds.extents.magnitude);
 
             // Guarantee a ship's fire-control SensorRange always exceeds its longest (including upgraded) weapon range

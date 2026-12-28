@@ -157,8 +157,16 @@ namespace VoxelStarship.Compiler
             // Note: intentionally skip finalMesh.Optimize() so per-block vertex color ranges remain exact for localized damage scorching.
 
             // Clean up all temporary staging meshes
-            for (int i = 0; i < tempMeshes.Count; i++) Object.Destroy(tempMeshes[i]);
-            for (int i = 0; i < tempGroupMeshes.Count; i++) Object.Destroy(tempGroupMeshes[i]);
+            for (int i = 0; i < tempMeshes.Count; i++)
+            {
+                if (Application.isPlaying) Object.Destroy(tempMeshes[i]);
+                else Object.DestroyImmediate(tempMeshes[i]);
+            }
+            for (int i = 0; i < tempGroupMeshes.Count; i++)
+            {
+                if (Application.isPlaying) Object.Destroy(tempGroupMeshes[i]);
+                else Object.DestroyImmediate(tempGroupMeshes[i]);
+            }
 
             return new BakedHullResult
             {

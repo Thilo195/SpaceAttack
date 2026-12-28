@@ -40,7 +40,7 @@ MonoBehaviour:
   AmmoType: 0
   IsAmmoConveyor: 0
   CommandPointGeneration: 0
-  CommandPointCost: 0
+  CommandPointCost: 1
   IsMultistructureHub: 0
   UpgradeTarget: 0
   UpgradeStat: 0
@@ -50,11 +50,11 @@ MonoBehaviour:
   WeaponDefinition: {fileID: 0}
   HasGunBase: 0
   Cost:
-    Steel: 0
-    Copper: 0
-    Titanium: 0
-    Uranium: 0
-  BuildTimeSeconds: 1
+    Steel: 20
+    Copper: 24
+    Titanium: 12
+    Uranium: 10
+  BuildTimeSeconds: 2
   RequiresClearBack: 0
   RequiresClearTop: 0
   IsVolatile: 1

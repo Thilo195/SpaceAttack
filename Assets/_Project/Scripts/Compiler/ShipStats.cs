@@ -68,6 +68,8 @@ namespace VoxelStarship.Compiler
 
         public float MaxAmmo = 0f;
         public float CurrentAmmo = 0f;
+        public float MaxFuel = 0f;
+        public float CurrentFuel = 0f;
 
         [Header("Sensors & Dimensions")]
         public float SensorRange = 180f;
@@ -93,6 +95,7 @@ namespace VoxelStarship.Compiler
         public float ShieldNormalized => MaxShield > 0f ? Mathf.Clamp01(CurrentShield / MaxShield) : 0f;
         public float PowerNormalized => MaxPower > 0f ? Mathf.Clamp01(CurrentPower / MaxPower) : 0f;
         public float AmmoNormalized => MaxAmmo > 0f ? Mathf.Clamp01(CurrentAmmo / MaxAmmo) : 1f;
+        public float FuelNormalized => MaxFuel > 0f ? Mathf.Clamp01(CurrentFuel / MaxFuel) : 1f;
 
         public event Action<ShipStats> OnStatsChanged;
         public event Action<ShipStats> OnShieldShattered;

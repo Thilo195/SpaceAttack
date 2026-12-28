@@ -40,6 +40,7 @@ namespace VoxelStarship.EditorMode
         private readonly List<LineRenderer> _thrusterLines = new();
         private readonly List<LineRenderer> _turretLosLines = new();
         private readonly List<LineRenderer> _enhancerLinkLines = new();
+        private readonly List<LineRenderer> _logisticsLinkLines = new();
         private readonly List<LineRenderer> _unconnectedEnhancerLines = new();
         private readonly List<LineRenderer> _connectedEnhancerRings = new();
 
@@ -126,7 +127,8 @@ namespace VoxelStarship.EditorMode
                 _mirrorPlaneYQuad.SetActive(config.MirrorY);
                 if (config.MirrorY)
                 {
-                    _mirrorPlaneYQuad.transform.position = new Vector3(centerX, 0f, centerZ);
+                    float planeY = SymmetryHelper.GetMirrorPlaneWorldOffset(config.YMode, s);
+                    _mirrorPlaneYQuad.transform.position = new Vector3(centerX, planeY, centerZ);
                     _mirrorPlaneYQuad.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
                     _mirrorPlaneYQuad.transform.localScale = new Vector3(b.size.x * s, b.size.z * s, 1f);
                 }
@@ -292,6 +294,7 @@ namespace VoxelStarship.EditorMode
             if (shipGrid == null || report == null || report.WeaponLogistics == null)
             {
                 for (int i = 0; i < _enhancerLinkLines.Count; i++) _enhancerLinkLines[i].enabled = false;
+                for (int i = 0; i < _logisticsLinkLines.Count; i++) _logisticsLinkLines[i].enabled = false;
                 for (int i = 0; i < _unconnectedEnhancerLines.Count; i++) _unconnectedEnhancerLines[i].enabled = false;
                 for (int i = 0; i < _connectedEnhancerRings.Count; i++) _connectedEnhancerRings[i].enabled = false;
                 return;
@@ -412,7 +415,52 @@ namespace VoxelStarship.EditorMode
                 _connectedEnhancerRings[i].enabled = false;
             for (int i = unconLineIdx; i < _unconnectedEnhancerLines.Count; i++)
                 _unconnectedEnhancerLines[i].enabled = false;
+
+            // 3. Glowing Logistics Beams connecting Storage <-> Pipe/Conveyor <-> Consumer (Shells, Rockets, Reactor Fuel)
+            int logLinkCount = logistics.ActiveLogisticsLinks.Count;
+            while (_logisticsLinkLines.Count < logLinkCount)
+            {
+                _logisticsLinkLines.Add(CreateLine($"LogisticsLink_{_logisticsLinkLines.Count}", 0.11f));
+            }
+
+            for (int i = 0; i < _logisticsLinkLines.Count; i++)
+            {
+                if (i < logLinkCount)
+                {
+                    LogisticsLink link = logistics.ActiveLogisticsLinks[i];
+                    if (link.FromBlockIndex >= 0 && link.FromBlockIndex < blocks.Count
+                        && link.ToBlockIndex >= 0 && link.ToBlockIndex < blocks.Count)
+                    {
+                        Vector3 a = GetBlockWorldCenter(blocks[link.FromBlockIndex], s);
+                        Vector3 b = GetBlockWorldCenter(blocks[link.ToBlockIndex], s);
+                        Color col = GetLogisticsLinkColor(link.Kind);
+
+                        LineRenderer lr = _logisticsLinkLines[i];
+                        lr.enabled = true;
+                        lr.startColor = col;
+                        lr.endColor = col;
+                        lr.SetPosition(0, a);
+                        lr.SetPosition(1, b);
+                    }
+                    else
+                    {
+                        _logisticsLinkLines[i].enabled = false;
+                    }
+                }
+                else
+                {
+                    _logisticsLinkLines[i].enabled = false;
+                }
+            }
         }
+
+        private static Color GetLogisticsLinkColor(AmmoKind kind) => kind switch
+        {
+            AmmoKind.Shells => new Color(1.0f, 0.72f, 0.18f, 0.96f),   // Amber Gold
+            AmmoKind.Rockets => new Color(1.0f, 0.30f, 0.22f, 0.96f),  // Crimson Orange
+            AmmoKind.Fuel => new Color(0.68f, 1.0f, 0.20f, 0.96f),     // Lime Fusion Fuel
+            _ => new Color(0.8f, 0.8f, 0.8f, 0.9f)
+        };
 
         private static Vector3 GetBlockWorldCenter(PlacedBlockInstance b, float gridScale)
         {
@@ -431,6 +479,7 @@ namespace VoxelStarship.EditorMode
             BlockUpgradeTarget.Weapon => new Color(0.22f, 0.88f, 1.0f, 0.95f),
             BlockUpgradeTarget.Shield => new Color(0.55f, 0.52f, 1.0f, 0.95f),
             BlockUpgradeTarget.Engine => new Color(1.0f, 0.68f, 0.18f, 0.95f),
+            BlockUpgradeTarget.Reactor => new Color(0.20f, 0.98f, 0.72f, 0.95f),
             _ => new Color(0.35f, 1.0f, 0.55f, 0.95f)
         };
 

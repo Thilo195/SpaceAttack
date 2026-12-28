@@ -48,7 +48,9 @@ MonoBehaviour:
   UpgradeStat: 0
   ShieldUpgradeStat: 0
   ThrusterUpgradeStat: 1
+  ReactorUpgradeStat: 0
   UpgradeBonusValue: 0.25
+  UpgradeMaxFlatGain: 140
   UpgradeShotPowerMultiplier: 0
   WeaponDefinition: {fileID: 0}
   HasGunBase: 0

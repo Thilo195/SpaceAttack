@@ -267,15 +267,33 @@ namespace VoxelStarship.Combat
                     _empHaloTransform.Rotate(0f, 0f, 540f * dt, Space.Self);
             }
 
-            // Homing steering for Missiles/Torpedoes
+            // Homing steering for Missiles/Torpedoes (aims at real living hull blocks + lead, works for negative-Y / asymmetric ships)
             if (IsHomingMissile && _homingTarget != null && _homingTarget.IsAlive)
             {
-                Vector3 toTarget = (_homingTarget.transform.position - transform.position).normalized;
-                Vector3 currentDir = _velocity.normalized;
-                float maxRadians = _weapon.HomingTurnRateDeg * Mathf.Deg2Rad * dt;
-                Vector3 steered = Vector3.RotateTowards(currentDir, toTarget, maxRadians, 0f);
-                _velocity = steered * _weapon.ProjectileSpeed;
-                transform.rotation = Quaternion.LookRotation(steered, Vector3.up);
+                Vector3 aimPos = GetHomingAimPoint(_homingTarget);
+                Vector3 toAim = aimPos - transform.position;
+                float dist = toAim.magnitude;
+
+                if (dist > 0.01f)
+                {
+                    // Lead moving targets proportionally to time-to-impact
+                    if (_homingTarget.Motor != null && _weapon.ProjectileSpeed > 1f)
+                    {
+                        float leadTime = Mathf.Min(1.25f, dist / _weapon.ProjectileSpeed);
+                        Vector3 leadPos = aimPos + _homingTarget.Motor.CurrentVelocity * leadTime;
+                        toAim = leadPos - transform.position;
+                    }
+
+                    Vector3 toTarget = toAim.normalized;
+                    Vector3 currentDir = _velocity.normalized;
+                    float targetRadius = _homingTarget.Stats != null ? _homingTarget.Stats.BoundingRadius : 4f;
+                    // Boost turn authority in terminal phase so missiles never orbit a target endlessly
+                    float terminalBoost = dist < Mathf.Max(18f, targetRadius * 2.2f) ? 1.85f : 1.0f;
+                    float maxRadians = _weapon.HomingTurnRateDeg * terminalBoost * Mathf.Deg2Rad * dt;
+                    Vector3 steered = Vector3.RotateTowards(currentDir, toTarget, maxRadians, 0f);
+                    _velocity = steered * _weapon.ProjectileSpeed;
+                    transform.rotation = Quaternion.LookRotation(steered, Vector3.up);
+                }
             }
 
             Vector3 prevPos = transform.position;
@@ -295,6 +313,11 @@ namespace VoxelStarship.Combat
                 }
 
                 RaycastHit[] hits = Physics.RaycastAll(prevPos, dir, stepDist, ~0, QueryTriggerInteraction.Ignore);
+                if (hits.Length == 0 && IsHomingMissile)
+                {
+                    // Forgiving warhead proximity sweep so homing missiles never graze past thin wings or offset hulls
+                    hits = Physics.SphereCastAll(prevPos, 0.42f, dir, stepDist, ~0, QueryTriggerInteraction.Ignore);
+                }
                 if (hits.Length > 0)
                 {
                     Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
@@ -312,12 +335,15 @@ namespace VoxelStarship.Combat
                             return;
                         }
 
+                        Vector3 hitPoint = hits[i].distance > 0.001f ? hits[i].point : prevPos;
+                        Vector3 hitNormal = hits[i].normal.sqrMagnitude > 0.001f ? hits[i].normal : -dir;
+
                         ImpactResolution res = CombatDamageResolver.ResolveShipHit(
                             hitUnit,
                             TeamId,
                             _weapon,
-                            hits[i].point,
-                            hits[i].normal,
+                            hitPoint,
+                            hitNormal,
                             dir
                         );
 
@@ -325,7 +351,7 @@ namespace VoxelStarship.Combat
                         {
                             _isRicocheted = true;
                             _homingTarget = null;
-                            transform.position = hits[i].point + hits[i].normal * 0.15f;
+                            transform.position = hitPoint + hitNormal * 0.15f;
                             _velocity = res.RicochetDirection * (_weapon.ProjectileSpeed * 0.65f);
                             transform.rotation = Quaternion.LookRotation(_velocity.normalized, Vector3.up);
                             transform.localScale *= 0.7f;
@@ -347,6 +373,20 @@ namespace VoxelStarship.Combat
             {
                 DeactivateAndRelease();
             }
+        }
+
+        private static Vector3 GetHomingAimPoint(CombatUnit target)
+        {
+            if (target == null) return Vector3.zero;
+            if (target.Compiled != null && target.Compiled.VoxelDamageGrid != null)
+            {
+                return target.Compiled.VoxelDamageGrid.GetLivingAimCenterWorld();
+            }
+            if (target.Compiled != null && target.Compiled.HullCollider != null)
+            {
+                return target.Compiled.HullCollider.bounds.center;
+            }
+            return target.transform.position;
         }
 
         private bool TryInterceptMissileAlongSegment(Vector3 start, Vector3 dir, float length)

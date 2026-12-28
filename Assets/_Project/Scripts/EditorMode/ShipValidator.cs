@@ -26,7 +26,11 @@ namespace VoxelStarship.EditorMode
 
         public float PowerGeneration;
         public float PowerConsumption;
+        public float SustainedWeaponPowerDraw;
+        public float TotalFuelBurnPerSec;
+        public float TotalAmmoBurnPerSec;
         public float NetPower => PowerGeneration - PowerConsumption;
+        public float NetPeakPower => PowerGeneration - (PowerConsumption + SustainedWeaponPowerDraw);
 
         public float HeatGeneration;
         public float HeatDissipation;
@@ -35,6 +39,7 @@ namespace VoxelStarship.EditorMode
         public float TotalHullHP;
         public float TotalShieldPool;
         public float TotalAmmoPool;
+        public float TotalFuelPool;
         public ResourceCost TotalCost;
         public float EstimatedBuildTimeSeconds;
         public string EstimatedShipClass = "Corvette";
@@ -53,6 +58,7 @@ namespace VoxelStarship.EditorMode
         public readonly HashSet<PlacedBlockInstance> EnclosedHeatBlocks = new();
         public readonly HashSet<PlacedBlockInstance> UnpoweredBlocks = new();
         public readonly HashSet<PlacedBlockInstance> UnfedAmmoWeapons = new();
+        public readonly HashSet<PlacedBlockInstance> UnfedReactors = new();
         public readonly HashSet<PlacedBlockInstance> UnconnectedEnhancers = new();
         public readonly Dictionary<PlacedBlockInstance, int> BlockToIndex = new();
 
@@ -137,6 +143,22 @@ namespace VoxelStarship.EditorMode
             // 3. Enclosed Heat Block Checks
             RunHeatEnclosureChecks(blocks, report);
 
+            // 3A. Reactor Multistructure & Fuel Logistics Pre-Pass (so fueled/upgraded reactor MW feeds into PowerNetworkSolver)
+            var reactorPreNodes = new List<LogisticsBlockNode>(blocks.Count);
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                Vector3Int[] feedCells = GridMath.GetFeedPortCells(blocks[i].Data.Position, blocks[i].Definition, blocks[i].Data.Rotation, blocks[i].OccupiedCells);
+                reactorPreNodes.Add(new LogisticsBlockNode
+                {
+                    BlockIndex = i,
+                    Definition = blocks[i].Definition,
+                    OccupiedCells = feedCells,
+                    PowerEfficiency = 1f
+                });
+            }
+            WeaponLogisticsResult reactorPre = WeaponLogisticsSolver.SolveReactorPrePass(reactorPreNodes);
+            Dictionary<int, ReactorUpgradeModifiers> reactorUpgrades = reactorPre.ReactorUpgrades;
+
             // 3B. Power Network Solver (Reactors -> Conduits / Embedded Cables -> Consumers)
             var powerNodes = new List<PowerBlockNode>(blocks.Count);
             Vector3 comWorld = shipGrid.CalculateCenterOfMass();
@@ -147,6 +169,9 @@ namespace VoxelStarship.EditorMode
                 PlacedBlockInstance b = blocks[i];
                 BlockDefinitionSO d = b.Definition;
                 float heatEfficiency = report.EnclosedHeatBlocks.Contains(b) ? enclosedHeatPenaltyMultiplier : 1f;
+                ReactorUpgradeModifiers rMods = reactorUpgrades.TryGetValue(i, out var rm) ? rm : ReactorUpgradeModifiers.Identity;
+                bool isUnfedReactor = d.Category == BlockCategory.Reactor && reactorPre.UnfedReactorIndices.Contains(i);
+                float effectivePowerGen = isUnfedReactor ? 0f : (d.PowerGeneration + rMods.BonusPowerMW) * heatEfficiency;
 
                 Vector3Int[] feedCells = GridMath.GetFeedPortCells(b.Data.Position, d, b.Data.Rotation, b.OccupiedCells);
 
@@ -155,7 +180,7 @@ namespace VoxelStarship.EditorMode
                     BlockIndex = i,
                     Definition = d,
                     OccupiedCells = feedCells,
-                    EffectivePowerGeneration = d.PowerGeneration * heatEfficiency,
+                    EffectivePowerGeneration = effectivePowerGen,
                     PowerDemand = d.PowerConsumption
                 });
 
@@ -192,6 +217,12 @@ namespace VoxelStarship.EditorMode
                     report.UnfedAmmoWeapons.Add(blocks[unfedIdx]);
             }
 
+            foreach (int unfedReactorIdx in report.WeaponLogistics.UnfedReactorIndices)
+            {
+                if (unfedReactorIdx >= 0 && unfedReactorIdx < blocks.Count)
+                    report.UnfedReactors.Add(blocks[unfedReactorIdx]);
+            }
+
             foreach (int unconIdx in report.WeaponLogistics.UnconnectedEnhancerIndices)
             {
                 if (unconIdx >= 0 && unconIdx < blocks.Count)
@@ -222,8 +253,9 @@ namespace VoxelStarship.EditorMode
                 BlockDefinitionSO d = b.Definition;
                 float powerEff = report.PowerNetwork.GetBlockEfficiency(i);
 
+                ReactorUpgradeModifiers rMods = reactorUpgrades.TryGetValue(i, out var rm) ? rm : ReactorUpgradeModifiers.Identity;
                 report.TotalMass += d.Mass;
-                report.TotalHullHP += d.MaxHealth;
+                report.TotalHullHP += d.MaxHealth + rMods.BonusMaxHealth;
                 if (d.ShieldCapacity > 0.01f)
                 {
                     ShieldUpgradeModifiers sMods = report.WeaponLogistics != null
@@ -231,7 +263,13 @@ namespace VoxelStarship.EditorMode
                         : ShieldUpgradeModifiers.Identity;
                     report.TotalShieldPool += d.ShieldCapacity * powerEff * Mathf.Max(0.5f, sMods.CapacityMultiplier);
                 }
-                report.TotalAmmoPool += d.AmmoCapacity;
+                if (d.AmmoCapacity > 0.01f)
+                {
+                    if (WeaponLogisticsSolver.ResolveDepotOrConveyorKind(d) == AmmoKind.Fuel)
+                        report.TotalFuelPool += d.AmmoCapacity;
+                    else
+                        report.TotalAmmoPool += d.AmmoCapacity;
+                }
                 report.TotalCost += d.Cost;
                 report.EstimatedBuildTimeSeconds += d.BuildTimeSeconds;
 
@@ -239,10 +277,36 @@ namespace VoxelStarship.EditorMode
                 report.CommandPointsUsed += d.CommandPointCost;
 
                 float heatEfficiency = report.EnclosedHeatBlocks.Contains(b) ? enclosedHeatPenaltyMultiplier : 1f;
-                report.PowerGeneration += d.PowerGeneration * heatEfficiency;
+                bool isUnfedReactor = d.Category == BlockCategory.Reactor && report.UnfedReactors.Contains(b);
+                float blockEffectivePowerGen = isUnfedReactor ? 0f : (d.PowerGeneration + rMods.BonusPowerMW) * heatEfficiency;
+                report.PowerGeneration += blockEffectivePowerGen;
                 report.PowerConsumption += d.PowerConsumption;
-                report.HeatGeneration += d.HeatGeneration;
+                report.HeatGeneration += Mathf.Max(0f, d.HeatGeneration - rMods.HeatReduction);
                 report.HeatDissipation += d.HeatDissipation;
+
+                if (d.Category == BlockCategory.Reactor && blockEffectivePowerGen > 0.01f)
+                {
+                    report.TotalFuelBurnPerSec += 0.025f * blockEffectivePowerGen;
+                }
+
+                if (d.WeaponDefinition != null)
+                {
+                    WeaponDefinitionSO w = d.WeaponDefinition;
+                    WeaponUpgradeModifiers wMods = report.WeaponLogistics != null
+                        ? report.WeaponLogistics.GetUpgradeModifiers(i)
+                        : WeaponUpgradeModifiers.Identity;
+                    float effCd = Mathf.Max(0.05f, w.FireCooldownSeconds / Mathf.Max(0.25f, wMods.FireRateMultiplier));
+                    int burst = Mathf.Max(1, w.BurstCount);
+                    float effShotPwr = w.PowerCostPerShot * wMods.ShotPowerCostMultiplier;
+                    if (effShotPwr > 0.01f)
+                    {
+                        report.SustainedWeaponPowerDraw += (effShotPwr * burst) / effCd;
+                    }
+                    if (w.AmmoCostPerShot > 0.01f)
+                    {
+                        report.TotalAmmoBurnPerSec += (w.AmmoCostPerShot * burst) / effCd;
+                    }
+                }
 
                 if (d.GyroTorque > 0f)
                 {
@@ -310,6 +374,9 @@ namespace VoxelStarship.EditorMode
             if (report.UnfedAmmoWeapons.Count > 0)
                 report.Warnings.Add($"{report.UnfedAmmoWeapons.Count} gun(s) lack ammo feed! Link to Shell/Rocket Depot via Conveyor.");
 
+            if (report.UnfedReactors.Count > 0)
+                report.Warnings.Add($"{report.UnfedReactors.Count} reactor(s) lack fuel feed! Link to Fusion Fuel Tank via Fuel Pipe.");
+
             if (report.UnconnectedEnhancers.Count > 0)
                 report.Warnings.Add($"{report.UnconnectedEnhancers.Count} enhancer/hub block(s) unconnected — link to matching Weapon/Shield/Thruster.");
 
@@ -343,6 +410,7 @@ namespace VoxelStarship.EditorMode
                          || report.EnclosedHeatBlocks.Contains(b)
                          || report.UnpoweredBlocks.Contains(b)
                          || report.UnfedAmmoWeapons.Contains(b)
+                         || report.UnfedReactors.Contains(b)
                          || report.UnconnectedEnhancers.Contains(b))
                 {
                     b.SetHighlightOverride(warningHighlight);

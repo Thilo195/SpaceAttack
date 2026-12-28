@@ -88,11 +88,13 @@ namespace VoxelStarship.Compiler
                 Vector3Int maxCell = new Vector3Int(int.MinValue, int.MinValue, int.MinValue);
                 float totalHp = 0f;
 
+                int totalCells = 0;
                 for (int n = 0; n < clusterNodes.Count; n++)
                 {
                     totalHp += clusterNodes[n].Definition.MaxHealth;
                     foreach (Vector3Int cell in clusterNodes[n].OccupiedCells)
                     {
+                        totalCells++;
                         minCell = Vector3Int.Min(minCell, cell);
                         maxCell = Vector3Int.Max(maxCell, cell);
                     }
@@ -113,16 +115,21 @@ namespace VoxelStarship.Compiler
 
                 var hitbox = hitboxGo.AddComponent<CriticalComponentHitbox>();
 
-                // Scale explosion severity by cluster size and type for dramatic collateral damage
+                // Scale explosion severity by total voxel volume and type for dramatic collateral damage
                 bool isReactor = clusterType == VolatileClusterType.Reactor;
-                float hullDmg = clusterNodes.Count * (isReactor ? 360f : 280f);
-                float chainDmg = clusterNodes.Count * (isReactor ? 280f : 230f);
-                float radius = Mathf.Max(localSize.magnitude * 1.15f, (4.8f + clusterNodes.Count * 1.1f) * gridScale);
+                int safeCells = Mathf.Max(1, totalCells);
+                float volFactor = Mathf.Pow(safeCells, 0.42f);
+                float hullDmg = isReactor ? (720f * volFactor) : (clusterNodes.Count * 280f);
+                float chainDmg = isReactor ? (520f * volFactor) : (clusterNodes.Count * 230f);
+                float reactorRadius = (5.5f + Mathf.Pow(safeCells, 1f / 3f) * 2.2f + Mathf.Sqrt(safeCells) * 0.55f) * gridScale;
+                float radius = isReactor
+                    ? Mathf.Max(localSize.magnitude * 1.35f, reactorRadius)
+                    : Mathf.Max(localSize.magnitude * 1.15f, (4.8f + clusterNodes.Count * 1.1f) * gridScale);
 
                 hitbox.Initialize(
                     ownerStats,
                     clusterType,
-                    clusterNodes.Count,
+                    safeCells,
                     totalHp,
                     hullDmg,
                     chainDmg,

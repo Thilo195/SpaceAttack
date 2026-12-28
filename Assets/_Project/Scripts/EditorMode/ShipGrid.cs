@@ -76,9 +76,16 @@ namespace VoxelStarship.EditorMode
             }
         }
 
+        private static void SafeDestroy(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) Destroy(obj);
+            else DestroyImmediate(obj);
+        }
+
         private void OnDestroy()
         {
-            if (_runtimeFallbackMat != null) Destroy(_runtimeFallbackMat);
+            SafeDestroy(_runtimeFallbackMat);
         }
 
         public void SetShipyardBounds(BoundsInt newBounds) => shipyardBounds = newBounds;
@@ -241,7 +248,7 @@ namespace VoxelStarship.EditorMode
 
             if (block.VisualObject != null)
             {
-                Destroy(block.VisualObject);
+                SafeDestroy(block.VisualObject);
             }
 
             OnBlockRemoved?.Invoke(block);
@@ -275,7 +282,7 @@ namespace VoxelStarship.EditorMode
             {
                 if (_blocks[i].VisualObject != null)
                 {
-                    Destroy(_blocks[i].VisualObject);
+                    SafeDestroy(_blocks[i].VisualObject);
                 }
             }
 

@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 23bba08d50b95f04c884d8cb1cd29b90, type: 3}
+  m_Name: upgrade_reactor_output_1x1x1
+  m_EditorClassIdentifier: 
+  BlockId: upgrade_reactor_output_1x1x1
+  DisplayName: Reactor Overcharger (+25% / max +55MW)
+  Category: 8
+  Icon: {fileID: 0}
+  Dimensions: {x: 1, y: 1, z: 1}
+  SlopeShape: 0
+  EditorPrefab: {fileID: 0}
+  StaticMesh: {fileID: 0}
+  Material: {fileID: 2100000, guid: 1974e4512e9b1cd4c98b2c78350de498, type: 2}
+  RuntimePrefab: {fileID: 0}
+  BakeIntoStaticHull: 1
+  MirroredVariant: {fileID: 0}
+  Mass: 20
+  MaxHealth: 115
+  ArmorValue: 8
+  RicochetAngleBonus: 0
+  ShieldCapacity: 0
+  PowerGeneration: 0
+  PowerConsumption: 0
+  BuiltInPowerTransferCapacity: 0
+  SupportsEmbeddedCable: 1
+  HeatGeneration: 14
+  HeatDissipation: 0
+  ThrustForce: 0
+  ThrusterRampUpSeconds: 0.65
+  GyroTorque: 0
+  AmmoCapacity: 0
+  AmmoType: 0
+  IsAmmoConveyor: 0
+  CommandPointGeneration: 0
+  CommandPointCost: 0
+  IsMultistructureHub: 0
+  UpgradeTarget: 4
+  UpgradeStat: 0
+  ShieldUpgradeStat: 0
+  ThrusterUpgradeStat: 0
+  ReactorUpgradeStat: 1
+  UpgradeBonusValue: 0.25
+  UpgradeMaxFlatGain: 55
+  UpgradeShotPowerMultiplier: 0
+  WeaponDefinition: {fileID: 0}
+  HasGunBase: 0
+  Cost:
+    Steel: 22
+    Copper: 28
+    Titanium: 22
+    Uranium: 6
+  BuildTimeSeconds: 4
+  RequiresClearBack: 0
+  RequiresClearTop: 0
+  IsVolatile: 0

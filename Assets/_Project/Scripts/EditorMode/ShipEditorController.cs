@@ -43,6 +43,8 @@ namespace VoxelStarship.EditorMode
         [SerializeField] private Color activeBlockColor = new Color(0.29f, 0.33f, 0.41f, 1f);
         [SerializeField] private CableTier activeCableTier = CableTier.Tier1_Copper;
         [SerializeField] private float rightClickDeleteDragThresholdPx = 6f;
+        [SerializeField] private float holdPlaceInitialDelay = 0.22f;
+        [SerializeField] private float holdPlaceRepeatInterval = 0.14f;
 
         [Header("Starter Block")]
         [SerializeField] private bool placeStarterCockpitOnStart = true;
@@ -67,6 +69,12 @@ namespace VoxelStarship.EditorMode
         private Vector3Int _hoveredCell;
         private bool _isDraggingCable;
         private Vector3Int _lastDraggedCableCell;
+        private bool _isHoldingPlace;
+        private float _nextHoldPlaceTime;
+
+        // Satisfactory-style Hologram Lock & 3D Nudge
+        private bool _isHologramLocked;
+        private Vector3Int _lockedOrigin;
 
         // Right-click & Middle-click tap vs drag tracking
         private Vector2 _rightMouseDownPos;
@@ -97,11 +105,13 @@ namespace VoxelStarship.EditorMode
         public EditorCommandHistory History { get; } = new EditorCommandHistory(100);
         public LocalBlueprintRepository Repository { get; private set; }
         public string CurrentLoadedBlueprintId { get; private set; }
+        public string CurrentLoadedBlueprintName { get; private set; }
 
         public BlockDefinitionSO SelectedBlock => _selectedBlock;
         public Int3 CurrentRotation => _currentRotation;
         public EditorToolMode ToolMode => _toolMode;
         public SymmetryMode CurrentSymmetry => _symmetryConfig.XMode;
+        public SymmetryMode CurrentSymmetryY => _symmetryConfig.YMode;
         public SymmetryConfig CurrentSymmetryConfig => _symmetryConfig;
         public bool IsArmorXRayActive => _armorXRayActive;
         public Color ActiveBlockColor => activeBlockColor;
@@ -115,6 +125,8 @@ namespace VoxelStarship.EditorMode
         public bool IsBoxSelectArmed => _boxSelectArmed;
         public bool HasBoxCorner1 => _hasBoxCorner1;
         public bool IsPastingClipboard => _isPastingClipboard;
+        public bool IsHologramLocked => _isHologramLocked;
+        public Vector3Int LockedOrigin => _lockedOrigin;
 
         private void Awake()
         {
@@ -178,7 +190,11 @@ namespace VoxelStarship.EditorMode
 
             if (overUI)
             {
-                ghostPreview.Hide();
+                _isHoldingPlace = false;
+                if (!_isHologramLocked)
+                {
+                    ghostPreview.Hide();
+                }
                 ghostPreview.HideInspectOutline();
                 validationVisualizer?.HideTurretLOS();
                 powerOverlay?.HideHoverCursor();
@@ -245,9 +261,60 @@ namespace VoxelStarship.EditorMode
                 else _currentRotation = GridMath.Rotate90(_currentRotation, Vector3.forward, dir);
             }
 
+            // Hologram Lock toggle (L) & Satisfactory-style 3D Nudging when locked
+            if (_toolMode == EditorToolMode.Place && keyboard.lKey.wasPressedThisFrame)
+            {
+                ToggleHologramLock();
+                return;
+            }
+
+            if (_isHologramLocked && _toolMode == EditorToolMode.Place)
+            {
+                int step = ctrl ? 2 : 1;
+                Vector3Int nudge = Vector3Int.zero;
+
+                Vector3Int camFwd = GetCameraCardinalForward();
+                Vector3Int camRight = GetCameraCardinalRight(camFwd);
+
+                if (shift)
+                {
+                    if (keyboard.upArrowKey.wasPressedThisFrame) nudge += Vector3Int.up * step;
+                    if (keyboard.downArrowKey.wasPressedThisFrame) nudge += Vector3Int.down * step;
+                }
+                else
+                {
+                    if (keyboard.upArrowKey.wasPressedThisFrame) nudge += camFwd * step;
+                    if (keyboard.downArrowKey.wasPressedThisFrame) nudge -= camFwd * step;
+                }
+
+                if (keyboard.rightArrowKey.wasPressedThisFrame) nudge += camRight * step;
+                if (keyboard.leftArrowKey.wasPressedThisFrame) nudge -= camRight * step;
+                if (keyboard.pageUpKey.wasPressedThisFrame) nudge += Vector3Int.up * step;
+                if (keyboard.pageDownKey.wasPressedThisFrame) nudge += Vector3Int.down * step;
+
+                if (nudge != Vector3Int.zero)
+                {
+                    NudgeLockedHologram(nudge);
+                }
+
+                if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
+                {
+                    if (ExecutePlaceAction())
+                    {
+                        _isHologramLocked = false;
+                    }
+                    return;
+                }
+            }
+
             // Tool Modes
             if (keyboard.escapeKey.wasPressedThisFrame)
             {
+                if (_isHologramLocked)
+                {
+                    _isHologramLocked = false;
+                    return;
+                }
                 if (_isPastingClipboard || _hasBoxCorner1 || _boxSelectArmed)
                 {
                     _isPastingClipboard = false;
@@ -277,9 +344,12 @@ namespace VoxelStarship.EditorMode
             if (keyboard.hKey.wasPressedThisFrame)
                 ToggleArmorXRay();
 
-            // Symmetry Toggle (M)
+            // Symmetry Toggle (M for X, Shift+M for Y)
             if (keyboard.mKey.wasPressedThisFrame)
-                CycleSymmetryMode();
+            {
+                if (shift) CycleSymmetryYMode();
+                else CycleSymmetryMode();
+            }
 
             // Flight Forward Direction Guide (N)
             if (keyboard.nKey.wasPressedThisFrame)
@@ -314,7 +384,12 @@ namespace VoxelStarship.EditorMode
             _hasHoveredCell = false;
             _hasTarget = false;
 
-            if (Physics.Raycast(ray, out RaycastHit hit, maxRaycastDistance, placementRaycastMask, QueryTriggerInteraction.Ignore))
+            if (_toolMode == EditorToolMode.Place && _isHologramLocked)
+            {
+                _targetOrigin = _lockedOrigin;
+                _hasTarget = true;
+            }
+            else if (Physics.Raycast(ray, out RaycastHit hit, maxRaycastDistance, placementRaycastMask, QueryTriggerInteraction.Ignore))
             {
                 var blockRef = hit.collider.GetComponentInParent<PlacedBlockColliderRef>();
                 if (blockRef != null && blockRef.Instance != null)
@@ -427,13 +502,13 @@ namespace VoxelStarship.EditorMode
                 }
 
                 bool allValid = _isPrimaryValid && _isMirrorValid;
-                ghostPreview.UpdateTransform(_targetOrigin, _currentRotation, shipGrid.GridScale, allValid);
-                ghostPreview.UpdateMirroredTransforms(_currentMirrors, shipGrid.GridScale, allValid);
+                ghostPreview.UpdateTransform(_targetOrigin, _currentRotation, shipGrid.GridScale, allValid, _isHologramLocked);
+                ghostPreview.UpdateMirroredTransforms(_currentMirrors, shipGrid.GridScale, allValid, _isHologramLocked);
             }
             else
             {
                 _isMirrorValid = true;
-                ghostPreview.UpdateTransform(_targetOrigin, _currentRotation, shipGrid.GridScale, _isPrimaryValid);
+                ghostPreview.UpdateTransform(_targetOrigin, _currentRotation, shipGrid.GridScale, _isPrimaryValid, _isHologramLocked);
                 ghostPreview.HideMirrored();
             }
         }
@@ -463,7 +538,19 @@ namespace VoxelStarship.EditorMode
                 switch (_toolMode)
                 {
                     case EditorToolMode.Place:
-                        ExecutePlaceAction();
+                        if (_isHologramLocked)
+                        {
+                            if (ExecutePlaceAction())
+                            {
+                                _isHologramLocked = false;
+                            }
+                        }
+                        else
+                        {
+                            ExecutePlaceAction();
+                            _isHoldingPlace = true;
+                            _nextHoldPlaceTime = Time.unscaledTime + holdPlaceInitialDelay;
+                        }
                         break;
 
                     case EditorToolMode.Delete:
@@ -491,6 +578,26 @@ namespace VoxelStarship.EditorMode
                         HandleSelectModeClick(keyboard);
                         break;
                 }
+            }
+
+            // Continuous hold-to-place (Minecraft-style repeat placement while holding LMB)
+            if (_toolMode == EditorToolMode.Place && _isHoldingPlace)
+            {
+                if (mouse.leftButton.isPressed)
+                {
+                    if (Time.unscaledTime >= _nextHoldPlaceTime && ExecutePlaceAction())
+                    {
+                        _nextHoldPlaceTime = Time.unscaledTime + holdPlaceRepeatInterval;
+                    }
+                }
+                else
+                {
+                    _isHoldingPlace = false;
+                }
+            }
+            else if (!mouse.leftButton.isPressed)
+            {
+                _isHoldingPlace = false;
             }
 
             // Continuous click-and-drag cable routing across adjacent armor/hull blocks
@@ -577,10 +684,10 @@ namespace VoxelStarship.EditorMode
             SetToolMode(EditorToolMode.Place);
         }
 
-        private void ExecutePlaceAction()
+        private bool ExecutePlaceAction()
         {
-            if (!_hasTarget || !_isPrimaryValid) return;
-            if (_currentMirrors.Count > 0 && !_isMirrorValid) return;
+            if (!_hasTarget || !_isPrimaryValid) return false;
+            if (_currentMirrors.Count > 0 && !_isMirrorValid) return false;
 
             var entries = new List<BlockPlacementEntry>(1 + _currentMirrors.Count)
             {
@@ -609,6 +716,7 @@ namespace VoxelStarship.EditorMode
             }
 
             History.ExecuteCommand(new PlaceBlocksCommand(shipGrid, entries));
+            return true;
         }
 
         private void ExecuteDeleteAction(PlacedBlockInstance primary)
@@ -727,15 +835,69 @@ namespace VoxelStarship.EditorMode
             var list = shipGrid.Catalog.AllBlocks;
             if (list.Count == 0) return;
 
+            _isHologramLocked = false;
             _selectedBlockIndex = Mathf.Clamp(index, 0, list.Count - 1);
             _selectedBlock = list[_selectedBlockIndex];
             _currentMirrored = false;
             ghostPreview.SetBlockDefinition(_selectedBlock, _currentMirrored);
         }
 
+        public void ToggleHologramLock()
+        {
+            if (_toolMode != EditorToolMode.Place)
+            {
+                _isHologramLocked = false;
+                return;
+            }
+            if (_isHologramLocked)
+            {
+                _isHologramLocked = false;
+                return;
+            }
+            if (_hasTarget)
+            {
+                _lockedOrigin = _targetOrigin;
+                _isHologramLocked = true;
+                _isHoldingPlace = false;
+            }
+        }
+
+        public void UnlockHologram()
+        {
+            _isHologramLocked = false;
+        }
+
+        public void NudgeLockedHologram(Vector3Int delta)
+        {
+            if (!_isHologramLocked) return;
+            _lockedOrigin += delta;
+            _targetOrigin = _lockedOrigin;
+            _hasTarget = true;
+        }
+
+        private Vector3Int GetCameraCardinalForward()
+        {
+            if (editorCamera == null) return Vector3Int.forward;
+            Vector3 f = editorCamera.transform.forward;
+            f.y = 0f;
+            if (f.sqrMagnitude < 0.001f) return Vector3Int.forward;
+            if (Mathf.Abs(f.x) >= Mathf.Abs(f.z))
+                return f.x >= 0f ? Vector3Int.right : Vector3Int.left;
+            return f.z >= 0f ? Vector3Int.forward : Vector3Int.back;
+        }
+
+        private static Vector3Int GetCameraCardinalRight(Vector3Int camFwd)
+        {
+            // Right = Cross(Up, Forward) in Unity's left-handed coordinate system
+            Vector3 r = Vector3.Cross(Vector3.up, (Vector3)camFwd);
+            return new Vector3Int(Mathf.RoundToInt(r.x), 0, Mathf.RoundToInt(r.z));
+        }
+
         public void SetToolMode(EditorToolMode mode)
         {
             _toolMode = mode;
+            _isHoldingPlace = false;
+            _isHologramLocked = false;
             if (mode != EditorToolMode.Select)
             {
                 _isPastingClipboard = false;
@@ -1043,11 +1205,25 @@ namespace VoxelStarship.EditorMode
             validationVisualizer?.UpdateMirrorPlanes(_symmetryConfig);
         }
 
-        public void ToggleMirrorY()
+        public void SetSymmetryXMode(SymmetryMode mode)
         {
-            _symmetryConfig.MirrorY = !_symmetryConfig.MirrorY;
+            _symmetryConfig.XMode = mode;
             validationVisualizer?.UpdateMirrorPlanes(_symmetryConfig);
         }
+
+        public void CycleSymmetryYMode()
+        {
+            _symmetryConfig.YMode = (SymmetryMode)(((int)_symmetryConfig.YMode + 1) % 3);
+            validationVisualizer?.UpdateMirrorPlanes(_symmetryConfig);
+        }
+
+        public void SetSymmetryYMode(SymmetryMode mode)
+        {
+            _symmetryConfig.YMode = mode;
+            validationVisualizer?.UpdateMirrorPlanes(_symmetryConfig);
+        }
+
+        public void ToggleMirrorY() => CycleSymmetryYMode();
 
         public void ToggleMirrorZ()
         {
@@ -1115,12 +1291,21 @@ namespace VoxelStarship.EditorMode
 
             string cleanName = string.IsNullOrWhiteSpace(shipName) ? "Unnamed_Vessel" : shipName.Trim();
 
-            // Prevent duplicate ship names across saved blueprints
+            // Check existing blueprints on disk:
+            // - Same name as the currently loaded blueprint -> update/overwrite it in place.
+            // - Different name from the currently loaded blueprint -> save as a brand-new blueprint (new GUID) so previous ships are preserved!
+            // - Name already used by a different saved blueprint -> reject duplicate name.
             List<ShipBlueprint> existing = await Repository.GetPlayerBlueprintsAsync();
+            ShipBlueprint loadedEntry = null;
             for (int i = 0; i < existing.Count; i++)
             {
                 ShipBlueprint other = existing[i];
                 if (other == null) continue;
+
+                if (!string.IsNullOrEmpty(CurrentLoadedBlueprintId) && other.BlueprintId == CurrentLoadedBlueprintId)
+                {
+                    loadedEntry = other;
+                }
 
                 bool sameName = string.Equals(other.ShipName?.Trim(), cleanName, System.StringComparison.OrdinalIgnoreCase);
                 if (sameName && other.BlueprintId != CurrentLoadedBlueprintId)
@@ -1132,18 +1317,25 @@ namespace VoxelStarship.EditorMode
             string shipClass = shipValidator != null ? shipValidator.LatestReport.EstimatedShipClass : "Corvette";
             ShipBlueprint bp = shipGrid.ExportBlueprint(cleanName, "Player1", shipClass);
 
-            bool isOverwrite = !string.IsNullOrEmpty(CurrentLoadedBlueprintId);
-            if (isOverwrite)
+            string loadedName = loadedEntry != null ? loadedEntry.ShipName?.Trim() : CurrentLoadedBlueprintName?.Trim();
+            bool sameAsLoadedName = !string.IsNullOrEmpty(CurrentLoadedBlueprintId)
+                                    && !string.IsNullOrEmpty(loadedName)
+                                    && string.Equals(loadedName, cleanName, System.StringComparison.OrdinalIgnoreCase);
+
+            if (sameAsLoadedName)
             {
                 bp.BlueprintId = CurrentLoadedBlueprintId;
             }
             else
             {
+                // Ensure a fresh unique ID so saving under a new name creates a new blueprint instead of overwriting the previous one
+                bp.BlueprintId = System.Guid.NewGuid().ToString();
                 CurrentLoadedBlueprintId = bp.BlueprintId;
             }
+            CurrentLoadedBlueprintName = cleanName;
 
             await Repository.SaveBlueprintAsync(bp);
-            return (true, isOverwrite ? $"Updated '{cleanName}'." : $"Saved '{cleanName}' to disk.");
+            return (true, sameAsLoadedName ? $"Updated '{cleanName}'." : $"Saved '{cleanName}' as new blueprint.");
         }
 
         public async Task<bool> DeleteBlueprintAsync(string blueprintId)
@@ -1154,6 +1346,7 @@ namespace VoxelStarship.EditorMode
             if (CurrentLoadedBlueprintId == blueprintId)
             {
                 CurrentLoadedBlueprintId = null;
+                CurrentLoadedBlueprintName = null;
             }
             return true;
         }
@@ -1163,6 +1356,7 @@ namespace VoxelStarship.EditorMode
             if (bp == null) return;
             History.Clear();
             CurrentLoadedBlueprintId = bp.BlueprintId;
+            CurrentLoadedBlueprintName = bp.ShipName?.Trim();
             shipGrid.LoadBlueprint(bp);
         }
 
@@ -1189,6 +1383,7 @@ namespace VoxelStarship.EditorMode
         {
             History.Clear();
             CurrentLoadedBlueprintId = null;
+            CurrentLoadedBlueprintName = null;
             shipGrid.ClearGrid();
             if (placeStarterCockpitOnStart) TryPlaceStarterCockpit();
         }

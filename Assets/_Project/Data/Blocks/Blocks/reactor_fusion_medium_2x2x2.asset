@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 23bba08d50b95f04c884d8cb1cd29b90, type: 3}
+  m_Name: reactor_fusion_medium_2x2x2
+  m_EditorClassIdentifier: 
+  BlockId: reactor_fusion_medium_2x2x2
+  DisplayName: Medium Fusion Reactor (2x2x2)
+  Category: 3
+  Icon: {fileID: 0}
+  Dimensions: {x: 2, y: 2, z: 2}
+  SlopeShape: 0
+  EditorPrefab: {fileID: 0}
+  StaticMesh: {fileID: 0}
+  Material: {fileID: 2100000, guid: e2f82ce574a1a2a4d8997cfa2cb71806, type: 2}
+  RuntimePrefab: {fileID: 0}
+  BakeIntoStaticHull: 1
+  MirroredVariant: {fileID: 0}
+  Mass: 140
+  MaxHealth: 720
+  ArmorValue: 10
+  RicochetAngleBonus: 0
+  ShieldCapacity: 0
+  PowerGeneration: 960
+  PowerConsumption: 0
+  BuiltInPowerTransferCapacity: 0
+  SupportsEmbeddedCable: 1
+  HeatGeneration: 110
+  HeatDissipation: 0
+  ThrustForce: 0
+  ThrusterRampUpSeconds: 0.65
+  GyroTorque: 0
+  AmmoCapacity: 0
+  AmmoType: 0
+  IsAmmoConveyor: 0
+  CommandPointGeneration: 0
+  CommandPointCost: 2
+  IsMultistructureHub: 0
+  UpgradeTarget: 0
+  UpgradeStat: 0
+  ShieldUpgradeStat: 0
+  ThrusterUpgradeStat: 0
+  ReactorUpgradeStat: 0
+  UpgradeBonusValue: 0
+  UpgradeMaxFlatGain: 0
+  UpgradeShotPowerMultiplier: 0
+  WeaponDefinition: {fileID: 0}
+  HasGunBase: 0
+  Cost:
+    Steel: 90
+    Copper: 110
+    Titanium: 65
+    Uranium: 45
+  BuildTimeSeconds: 6
+  RequiresClearBack: 0
+  RequiresClearTop: 0
+  IsVolatile: 1

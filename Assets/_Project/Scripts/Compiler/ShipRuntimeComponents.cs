@@ -45,8 +45,8 @@ namespace VoxelStarship.Compiler
         public Color PaintedColor = Color.gray;
         public float PowerEfficiency = 1f;
         public AmmoKind RequiredAmmoKind = AmmoKind.None;
-        public RuntimeAmmoPool LinkedAmmoPool;
-        public WeaponUpgradeModifiers UpgradeModifiers = WeaponUpgradeModifiers.Identity;
+        [System.NonSerialized] public RuntimeAmmoPool LinkedAmmoPool;
+        [System.NonSerialized] public WeaponUpgradeModifiers UpgradeModifiers = WeaponUpgradeModifiers.Identity;
 
         private static readonly Dictionary<PrimitiveType, Mesh> ColoredPrimitiveCache = new();
 
@@ -504,7 +504,11 @@ namespace VoxelStarship.Compiler
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
 
-        public void Initialize(ShipStats ownerStats, Bounds localHullBounds)
+        public void Initialize(
+            ShipStats ownerStats,
+            Bounds localHullBounds,
+            System.Collections.Generic.IReadOnlyList<Vector3> localCellCenters = null,
+            float gridScale = 1f)
         {
             _stats = ownerStats;
             if (_stats != null) _stats.OnShieldShattered += HandleShieldShattered;
@@ -512,18 +516,52 @@ namespace VoxelStarship.Compiler
             var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             sphere.name = "ShieldEllipsoidMesh";
             sphere.transform.SetParent(transform, false);
-            sphere.transform.localPosition = localHullBounds.center;
+            Vector3 center = localHullBounds.center;
+            sphere.transform.localPosition = center;
 
-            Vector3 size = localHullBounds.size + Vector3.one * 2.4f;
-            _baseScale = new Vector3(
-                Mathf.Max(2.5f, size.x * 1.15f),
-                Mathf.Max(2.5f, size.y * 1.25f),
-                Mathf.Max(2.5f, size.z * 1.15f)
+            // Compute proportional semi-axes, then expand minimally so EVERY occupied block corner
+            // lies strictly inside (x/rx)^2 + (y/ry)^2 + (z/rz)^2 <= 1 for any ship silhouette.
+            float pad = Mathf.Max(0.85f, gridScale * 0.85f);
+            Vector3 semi = new Vector3(
+                Mathf.Max(1.4f, localHullBounds.extents.x + pad),
+                Mathf.Max(1.4f, localHullBounds.extents.y + pad),
+                Mathf.Max(1.4f, localHullBounds.extents.z + pad)
             );
+
+            float maxNorm = 1.0f;
+            float halfCell = gridScale * 0.52f;
+            if (localCellCenters != null && localCellCenters.Count > 0)
+            {
+                for (int i = 0; i < localCellCenters.Count; i++)
+                {
+                    Vector3 rel = localCellCenters[i] - center;
+                    float ax = (Mathf.Abs(rel.x) + halfCell) / semi.x;
+                    float ay = (Mathf.Abs(rel.y) + halfCell) / semi.y;
+                    float az = (Mathf.Abs(rel.z) + halfCell) / semi.z;
+                    float norm = Mathf.Sqrt(ax * ax + ay * ay + az * az);
+                    if (norm > maxNorm) maxNorm = norm;
+                }
+            }
+            else
+            {
+                // Fallback when only AABB is available: enclose all 8 corners of the bounding box
+                float ax = localHullBounds.extents.x / semi.x;
+                float ay = localHullBounds.extents.y / semi.y;
+                float az = localHullBounds.extents.z / semi.z;
+                maxNorm = Mathf.Max(1.0f, Mathf.Sqrt(ax * ax + ay * ay + az * az));
+            }
+
+            // Unity's PrimitiveType.Sphere has radius 0.5 (diameter 1.0), so localScale = 2 * semi-axes
+            semi *= Mathf.Max(1.04f, maxNorm * 1.07f);
+            _baseScale = semi * 2f;
             sphere.transform.localScale = _baseScale;
             sphere.layer = 2; // Ignore Raycast
 
-            if (sphere.TryGetComponent(out Collider col)) Destroy(col);
+            if (sphere.TryGetComponent(out Collider col))
+            {
+                if (Application.isPlaying) Destroy(col);
+                else DestroyImmediate(col);
+            }
 
             _renderer = sphere.GetComponent<Renderer>();
             _shieldMat = CreateShieldMaterial(_baseShieldColor);
@@ -535,7 +573,11 @@ namespace VoxelStarship.Compiler
         private void OnDestroy()
         {
             if (_stats != null) _stats.OnShieldShattered -= HandleShieldShattered;
-            if (_shieldMat != null) Destroy(_shieldMat);
+            if (_shieldMat != null)
+            {
+                if (Application.isPlaying) Destroy(_shieldMat);
+                else DestroyImmediate(_shieldMat);
+            }
         }
 
         public void TriggerImpactFlash()

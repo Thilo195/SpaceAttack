@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VoxelStarship.Core.BlockDefinitionSO
   BlockId: upgrade_shield_reboot_1x1x1
   DisplayName: Shield Reboot Relay (Fast Reboot)
-  Category: 5
+  Category: 8
   Icon: {fileID: 0}
   Dimensions: {x: 1, y: 1, z: 1}
   EditorPrefab: {fileID: 0}
@@ -40,7 +40,7 @@ MonoBehaviour:
   AmmoType: 0
   IsAmmoConveyor: 0
   CommandPointGeneration: 0
-  CommandPointCost: 3
+  CommandPointCost: 0
   IsMultistructureHub: 0
   UpgradeTarget: 1
   UpgradeStat: 0

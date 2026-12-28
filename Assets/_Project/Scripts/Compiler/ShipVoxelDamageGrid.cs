@@ -28,10 +28,14 @@ namespace VoxelStarship.Compiler
         public float PowerGenContribution;
         public float AmmoCapacityContribution;
         public RuntimeAmmoPool LinkedAmmoPool;
+        public RuntimeAmmoPool LinkedFuelPool;
+        public bool FuelStarvedShutdown;
 
         // Optional dynamic runtime objects that blow off when this block is destroyed or severed
         public TurretMount LinkedTurret;
         public EngineThruster LinkedEngine;
+        public GameObject LinkedReactorGlow;
+        public float VolatileBlastRadiusMult = 1f;
         public bool HasVolatileDetonated;
 
         public bool IsDestroyed => CurrentHp <= 0.01f;
@@ -620,12 +624,28 @@ namespace VoxelStarship.Compiler
             }
 
             // 3B. Volatile collateral AoE explosion when a Reactor or Ammo/Rocket Depot is destroyed!
+            if (block.LinkedReactorGlow != null)
+            {
+                if (Application.isPlaying) Destroy(block.LinkedReactorGlow);
+                else DestroyImmediate(block.LinkedReactorGlow);
+                block.LinkedReactorGlow = null;
+            }
+
             if (!isSevered && block.IsVolatileBlock && !block.HasVolatileDetonated)
             {
                 block.HasVolatileDetonated = true;
                 bool isReactor = block.Definition.Category == BlockCategory.Reactor;
-                float blastRadius = (isReactor ? 5.2f : 4.6f) * _gridScale;
-                float centerDmg = isReactor ? 420f : 340f;
+                int vol = block.Definition != null
+                    ? Mathf.Max(1, block.Definition.Dimensions.x * block.Definition.Dimensions.y * block.Definition.Dimensions.z)
+                    : 1;
+                float dimRadius = Mathf.Pow(vol, 1f / 3f);
+                float baseRadius = isReactor
+                    ? (5.5f + dimRadius * 2.2f + Mathf.Sqrt(vol) * 0.55f) * _gridScale
+                    : 4.6f * _gridScale;
+                float blastRadius = baseRadius * Mathf.Clamp(block.VolatileBlastRadiusMult, 0.45f, 1.5f);
+                float centerDmg = isReactor
+                    ? 950f * Mathf.Pow(vol, 0.42f)
+                    : 340f;
                 _lastFatalCause = isReactor ? "Reactor Chain Detonation" : "Ammo Depot Cook-Off";
                 ApplyInternalBlast(worldPos, blastRadius, centerDmg, stats, sourceBlock: block);
             }
@@ -638,7 +658,7 @@ namespace VoxelStarship.Compiler
                 stats.ShieldRegenPerSec = stats.MaxShield * 0.05f * stats.CommandEfficiency;
             }
 
-            if (block.PowerGenContribution > 0.01f)
+            if (block.PowerGenContribution > 0.01f && !block.FuelStarvedShutdown)
             {
                 stats.PowerRegenPerSec = Mathf.Max(0f, stats.PowerRegenPerSec - block.PowerGenContribution);
             }
@@ -646,8 +666,17 @@ namespace VoxelStarship.Compiler
             if (block.AmmoCapacityContribution > 0.01f)
             {
                 block.LinkedAmmoPool?.OnDepotDestroyed(block.AmmoCapacityContribution);
-                stats.MaxAmmo = Mathf.Max(0f, stats.MaxAmmo - block.AmmoCapacityContribution);
-                stats.CurrentAmmo = Mathf.Min(stats.CurrentAmmo, stats.MaxAmmo);
+                bool isFuelDepot = WeaponLogisticsSolver.ResolveDepotOrConveyorKind(block.Definition) == AmmoKind.Fuel;
+                if (isFuelDepot)
+                {
+                    stats.MaxFuel = Mathf.Max(0f, stats.MaxFuel - block.AmmoCapacityContribution);
+                    stats.CurrentFuel = Mathf.Min(stats.CurrentFuel, stats.MaxFuel);
+                }
+                else
+                {
+                    stats.MaxAmmo = Mathf.Max(0f, stats.MaxAmmo - block.AmmoCapacityContribution);
+                    stats.CurrentAmmo = Mathf.Min(stats.CurrentAmmo, stats.MaxAmmo);
+                }
             }
 
             if (block.ThrustContribution > 0.01f && _initialEffectiveThrust > 0.01f)
@@ -991,6 +1020,55 @@ namespace VoxelStarship.Compiler
                 _liveVertexColors[i] = c32;
             }
             _vertexColorsDirty = true;
+        }
+
+        private ShipStats _cachedStats;
+        private readonly HashSet<RuntimeAmmoPool> _seenFuelPools = new();
+
+        private void Update()
+        {
+            if (_allBlocks.Count == 0) return;
+            if (_cachedStats == null) _cachedStats = GetComponent<ShipStats>();
+            if (_cachedStats == null || _cachedStats.IsDestroyed) return;
+
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
+
+            _seenFuelPools.Clear();
+            float liveFuelRemaining = 0f;
+            bool hasFuelPools = false;
+
+            for (int i = 0; i < _allBlocks.Count; i++)
+            {
+                RuntimeBlockState b = _allBlocks[i];
+                if (b == null || b.IsDestroyed || b.LinkedFuelPool == null) continue;
+
+                hasFuelPools = true;
+                if (_seenFuelPools.Add(b.LinkedFuelPool))
+                {
+                    liveFuelRemaining += b.LinkedFuelPool.CurrentAmmo;
+                }
+
+                if (b.PowerGenContribution > 0.01f && !b.FuelStarvedShutdown)
+                {
+                    // Reactors burn ~0.025 fuel per MW-second (e.g., 80 MW = 2 fuel/s, 1500 tank = 12.5 min)
+                    float fuelBurn = 0.025f * b.PowerGenContribution * dt;
+                    if (b.LinkedFuelPool.HasAmmo(fuelBurn))
+                    {
+                        b.LinkedFuelPool.TryConsume(fuelBurn);
+                    }
+                    else
+                    {
+                        b.FuelStarvedShutdown = true;
+                        _cachedStats.PowerRegenPerSec = Mathf.Max(0f, _cachedStats.PowerRegenPerSec - b.PowerGenContribution);
+                    }
+                }
+            }
+
+            if (hasFuelPools)
+            {
+                _cachedStats.CurrentFuel = Mathf.Max(0f, liveFuelRemaining);
+            }
         }
 
         private void WriteHoloBlockColor(RuntimeBlockState block)

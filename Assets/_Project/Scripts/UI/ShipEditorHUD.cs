@@ -329,9 +329,17 @@ namespace VoxelStarship.UI
                 DrawBlockInspectTooltip(vWidth, vHeight);
             }
 
+            if (editorController.IsHologramLocked && editorController.ToolMode == EditorToolMode.Place)
+            {
+                Rect lockBanner = new Rect((vWidth - 660f) * 0.5f, 88f, 660f, 34f);
+                GUI.Box(lockBanner,
+                    "<color=#fbbf24><b>HOLOGRAM LOCKED</b></color> — Arrows: Move X/Z (Ctrl: 2x) | PgUp/PgDn or Shift+Up/Dn: Move Y | R/T/G: Rotate | LMB/Enter: Place | L/Esc: Unlock",
+                    _tooltipStyle);
+            }
+
             if (_statusToastTimer > 0f && !string.IsNullOrEmpty(_statusToast))
             {
-                Rect toastRect = new Rect((vWidth - 480f) * 0.5f, 92f, 480f, 36f);
+                Rect toastRect = new Rect((vWidth - 480f) * 0.5f, editorController.IsHologramLocked ? 126f : 92f, 480f, 36f);
                 GUI.Box(toastRect, _statusToast, _tooltipStyle);
             }
 
@@ -460,9 +468,18 @@ namespace VoxelStarship.UI
             DrawModeButton("Cable (C)", EditorToolMode.Cable, 76);
             DrawModeButton("Delete (X)", EditorToolMode.Delete, 76);
 
-            GUILayout.Space(10);
+            GUILayout.Space(6);
 
             Color prevBg = GUI.backgroundColor;
+            bool holoLocked = editorController.IsHologramLocked;
+            if (holoLocked) GUI.backgroundColor = new Color(1.0f, 0.78f, 0.22f);
+            if (GUILayout.Button(holoLocked ? "LOCKED (L)" : "Lock (L)", _buttonStyle, GUILayout.Width(86), GUILayout.Height(26)))
+            {
+                editorController.ToggleHologramLock();
+            }
+
+            GUILayout.Space(6);
+
             bool powerViewOn = editorController.IsPowerViewActive;
             if (powerViewOn) GUI.backgroundColor = new Color(0.18f, 0.90f, 0.85f);
             if (GUILayout.Button(powerViewOn ? "Power View: ON (V)" : "Power View (V)", _buttonStyle, GUILayout.Width(132), GUILayout.Height(26)))
@@ -491,10 +508,16 @@ namespace VoxelStarship.UI
             }
 
             var symCfg = editorController.CurrentSymmetryConfig;
-            GUI.backgroundColor = symCfg.MirrorY ? new Color(0.25f, 0.92f, 0.45f) : prevBg;
-            if (GUILayout.Button(symCfg.MirrorY ? "Y: ON" : "Y", _buttonStyle, GUILayout.Width(48), GUILayout.Height(26)))
+            string symYLabel = symCfg.YMode switch
             {
-                editorController.ToggleMirrorY();
+                SymmetryMode.XZero => "Y: 0",
+                SymmetryMode.XHalf => "Y: .5",
+                _ => "Y: OFF"
+            };
+            GUI.backgroundColor = symCfg.MirrorY ? new Color(0.25f, 0.92f, 0.45f) : prevBg;
+            if (GUILayout.Button(symYLabel, _buttonStyle, GUILayout.Width(64), GUILayout.Height(26)))
+            {
+                editorController.CycleSymmetryYMode();
             }
 
             GUI.backgroundColor = symCfg.MirrorZ ? new Color(1.0f, 0.68f, 0.22f) : prevBg;
@@ -550,7 +573,12 @@ namespace VoxelStarship.UI
             GUILayout.Label($"<size=11><color=#94a3b8>Dir kN  Fwd:{r.Propulsion.ForwardThrust:0}  Lat:{r.Propulsion.LeftThrust + r.Propulsion.RightThrust:0}  Vert:{r.Propulsion.UpThrust + r.Propulsion.DownThrust:0}  Rev:{r.Propulsion.ReverseThrust:0}</color></size>", _richLabelStyle);
 
             string powerColor = r.NetPower >= 0 ? "#4ade80" : "#f87171";
-            GUILayout.Label($"Power: <color={powerColor}><b>{(r.NetPower >= 0 ? "+" : "")}{r.NetPower:0.#}</b></color> ({r.PowerGeneration:0.#} / {r.PowerConsumption:0.#} MW)", _richLabelStyle);
+            GUILayout.Label($"Power: <color={powerColor}><b>{(r.NetPower >= 0 ? "+" : "")}{r.NetPower:0.#}</b></color> ({r.PowerGeneration:0.#} / {r.PowerConsumption:0.#} MW idle)", _richLabelStyle);
+            if (r.SustainedWeaponPowerDraw > 0.5f)
+            {
+                string peakCol = r.NetPeakPower >= 0 ? "#4ade80" : "#fbbf24";
+                GUILayout.Label($"<size=11>Firing Load: <color={peakCol}><b>{r.PowerConsumption + r.SustainedWeaponPowerDraw:0.#} MW</b></color> (Weapons: {r.SustainedWeaponPowerDraw:0.#} MW/s)</size>", _richLabelStyle);
+            }
 
             int overloadedCount = r.PowerNetwork != null ? r.PowerNetwork.OverloadedCells.Count : 0;
             string gridColor = (r.UnpoweredBlocks.Count == 0 && overloadedCount == 0) ? "#7dd3fc" : "#fbbf24";
@@ -561,7 +589,12 @@ namespace VoxelStarship.UI
 
             GUILayout.Space(6);
             GUILayout.Label($"Hull HP: <b>{r.TotalHullHP:0}</b>   |   Shields: <b>{r.TotalShieldPool:0}</b>", _richLabelStyle);
-            GUILayout.Label($"Ammo Storage: <b>{r.TotalAmmoPool:0}</b>   |   Build: <b>{r.EstimatedBuildTimeSeconds:0.#}s</b>", _richLabelStyle);
+            string ammoRateTxt = r.TotalAmmoBurnPerSec > 0.05f ? $" ({r.TotalAmmoBurnPerSec:0.#}/s)" : "";
+            string fuelRateTxt = r.TotalFuelBurnPerSec > 0.05f
+                ? $" ({r.TotalFuelBurnPerSec:0.#}/s{(r.TotalFuelPool > 0f ? $", ~{r.TotalFuelPool / r.TotalFuelBurnPerSec:0}s" : "")})"
+                : "";
+            GUILayout.Label($"Ammo: <b>{r.TotalAmmoPool:0}</b>{ammoRateTxt}   |   Build: <b>{r.EstimatedBuildTimeSeconds:0.#}s</b>", _richLabelStyle);
+            GUILayout.Label($"Fuel: <b>{r.TotalFuelPool:0}</b>{fuelRateTxt}", _richLabelStyle);
 
             GUILayout.Space(6);
             GUILayout.Label("<color=#7dd3fc>RESOURCE COST</color>", _headerStyle);
@@ -593,7 +626,7 @@ namespace VoxelStarship.UI
 
             GUILayout.Space(10);
             GUILayout.Label("<color=#94a3b8>CONTROLS</color>", _headerStyle);
-            GUILayout.Label("<size=11>LMB: Place/Paint/Cable (Drag in Cable) | Shift+LMB: Flood-Paint\nRMB Tap: Delete Block/Cable | C: Cable | V: Power X-Ray\nR/T/G: Rotate (+Shift rev) | M: Symmetry | Ctrl+Z/Y: Undo/Redo\nRMB/MMB Drag: Orbit | WASD+QE: Pan | F: Focus</size>", _richLabelStyle);
+            GUILayout.Label("<size=11>LMB: Place (Hold Repeat) | L: Lock Hologram (Arrows/PgUp/Dn Nudge)\nRMB Tap: Delete | C: Cable | V: Power X-Ray | H: Armor X-Ray\nR/T/G: Rotate (+Shift rev) | M / Shift+M: X/Y Symmetry | Ctrl+Z/Y: Undo\nRMB/MMB Drag: Orbit | WASD+QE: Pan | F: Focus</size>", _richLabelStyle);
 
             GUILayout.EndScrollView();
             GUILayout.EndArea();
@@ -741,9 +774,10 @@ namespace VoxelStarship.UI
                     return def.Category == BlockCategory.Cockpit || id.Contains("cockpit") || id.Contains("bridge");
 
                 case PaletteCategoryTab.Energy:
-                    return def.Category == BlockCategory.Reactor
-                           || def.Category == BlockCategory.PowerConduit
-                           || id.Contains("reactor") || id.Contains("conduit");
+                    return (def.Category == BlockCategory.Reactor
+                            || def.Category == BlockCategory.PowerConduit
+                            || id.Contains("reactor") || id.Contains("conduit"))
+                           && !def.IsMultistructureHub && def.UpgradeTarget == BlockUpgradeTarget.None;
 
                 case PaletteCategoryTab.Thrusters:
                     return (def.Category == BlockCategory.Engine || id.Contains("engine") || id.Contains("gyro") || def.GyroTorque > 0f)
@@ -758,7 +792,8 @@ namespace VoxelStarship.UI
                 case PaletteCategoryTab.Logistics:
                     return def.Category == BlockCategory.AmmoDepot
                            || def.IsAmmoConveyor
-                           || id.Contains("ammo") || id.Contains("rocket") || id.Contains("conveyor");
+                           || id.Contains("ammo") || id.Contains("rocket") || id.Contains("conveyor")
+                           || id.Contains("fuel");
 
                 case PaletteCategoryTab.Upgrades:
                     return def.IsMultistructureHub
@@ -783,9 +818,22 @@ namespace VoxelStarship.UI
             float mx = mouseScreen.x * invScale + 18f;
             float my = (Screen.height - mouseScreen.y) * invScale + 14f;
 
-            var lines = new List<string>(14);
+            ShipStatsReport repAll = shipValidator != null ? shipValidator.LatestReport : null;
+            int hoveredBlockIdx = -1;
+            if (repAll != null && repAll.BlockToIndex.TryGetValue(block, out int foundIdx))
+                hoveredBlockIdx = foundIdx;
+
+            ReactorUpgradeModifiers hoveredRMods = (repAll?.WeaponLogistics != null && hoveredBlockIdx >= 0)
+                ? repAll.WeaponLogistics.GetReactorUpgradeModifiers(hoveredBlockIdx)
+                : ReactorUpgradeModifiers.Identity;
+            WeaponUpgradeModifiers hoveredWMods = (repAll?.WeaponLogistics != null && hoveredBlockIdx >= 0)
+                ? repAll.WeaponLogistics.GetUpgradeModifiers(hoveredBlockIdx)
+                : WeaponUpgradeModifiers.Identity;
+
+            float displayMaxHp = d.MaxHealth + hoveredRMods.BonusMaxHealth;
+            var lines = new List<string>(16);
             lines.Add($"<color=#7dd3fc><b>{FormatShortBlockName(d.DisplayName)}</b></color>  <color=#94a3b8>[{d.Category}]</color>");
-            lines.Add($"Size: <b>{d.Dimensions.x}x{d.Dimensions.y}x{d.Dimensions.z}</b>  |  Mass: <b>{d.Mass:0.#} t</b>  |  HP: <b>{d.MaxHealth:0}</b>");
+            lines.Add($"Size: <b>{d.Dimensions.x}x{d.Dimensions.y}x{d.Dimensions.z}</b>  |  Mass: <b>{d.Mass:0.#} t</b>  |  HP: <b>{displayMaxHp:0}</b>");
             lines.Add($"Armor: <b>{d.ArmorValue:0.#}</b>{(d.RicochetAngleBonus > 0f ? $"  |  Ricochet Bonus: <color=#4ade80><b>+{d.RicochetAngleBonus:0}°</b></color>" : "")}");
 
             if (d.CommandPointGeneration > 0)
@@ -794,12 +842,49 @@ namespace VoxelStarship.UI
                 lines.Add($"Command Required: <color=#fbbf24><b>{d.CommandPointCost} CP</b></color>");
 
             if (d.PowerGeneration > 0f)
-                lines.Add($"Power Gen: <color=#4ade80><b>+{d.PowerGeneration:0.#} MW</b></color>");
-            if (d.PowerConsumption > 0f)
             {
-                bool unpowered = shipValidator != null && shipValidator.LatestReport.UnpoweredBlocks.Contains(block);
+                ReactorUpgradeModifiers rMods = hoveredRMods;
+                float effPower = d.PowerGeneration + rMods.BonusPowerMW;
+                bool isUnfedReactor = repAll != null && repAll.UnfedReactors.Contains(block);
+                string fuelTag = isUnfedReactor ? " <color=#f87171>[NO FUEL FEED!]</color>" : " <color=#a3e635>[FUELED]</color>";
+                lines.Add($"Power Gen: <color=#4ade80><b>+{(isUnfedReactor ? 0f : effPower):0.#} MW</b></color>{(d.Category == BlockCategory.Reactor ? fuelTag : "")}{(rMods.BonusPowerMW > 0.1f && !isUnfedReactor ? $" <color=#2dd4bf>(+{rMods.BonusPowerMW:0.#} MW upgraded)</color>" : "")}");
+                if (d.Category == BlockCategory.Reactor)
+                {
+                    float fuelBurn = isUnfedReactor ? 0f : (0.025f * effPower);
+                    AmmoClusterInfo linkedFuel = null;
+                    if (repAll?.WeaponLogistics != null && hoveredBlockIdx >= 0)
+                        repAll.WeaponLogistics.ReactorToFuelCluster.TryGetValue(hoveredBlockIdx, out linkedFuel);
+                    string runtimeTxt = (linkedFuel != null && fuelBurn > 0.01f)
+                        ? $" (~{linkedFuel.TotalCapacity / fuelBurn:0}s from {linkedFuel.TotalCapacity:0} fuel)"
+                        : "";
+                    lines.Add($"Fuel Burn: <color=#a3e635><b>{fuelBurn:0.#}/s</b></color>{runtimeTxt}");
+                }
+                if (rMods.HasAnyUpgrade)
+                {
+                    lines.Add($"<color=#2dd4bf><b>Reactor Enhancers:</b> {rMods.ConnectedUpgradeCount} linked" +
+                              $"{(rMods.BonusPowerMW > 0.1f ? $" (+{rMods.BonusPowerMW:0.#} MW)" : "")}" +
+                              $"{(rMods.HeatReduction > 0.1f ? $" (-{rMods.HeatReduction:0.#} Heat)" : "")}" +
+                              $"{(rMods.BonusMaxHealth > 0.1f ? $" (+{rMods.BonusMaxHealth:0} HP, {rMods.BlastRadiusMultiplier * 100f:0}% Blast)" : "")}</color>");
+                }
+            }
+            if (d.PowerConsumption > 0f || (d.WeaponDefinition != null && d.WeaponDefinition.PowerCostPerShot > 0.01f))
+            {
+                bool unpowered = repAll != null && repAll.UnpoweredBlocks.Contains(block);
                 string status = unpowered ? " <color=#f87171>[UNPOWERED]</color>" : " <color=#4ade80>[POWERED]</color>";
-                lines.Add($"Power Draw: <b>{d.PowerConsumption:0.#} MW</b>{status}");
+                if (d.WeaponDefinition != null && d.WeaponDefinition.PowerCostPerShot > 0.01f)
+                {
+                    WeaponDefinitionSO wP = d.WeaponDefinition;
+                    float effCdP = Mathf.Max(0.05f, wP.FireCooldownSeconds / Mathf.Max(0.25f, hoveredWMods.FireRateMultiplier));
+                    int burstP = Mathf.Max(1, wP.BurstCount);
+                    float effShotPwrP = wP.PowerCostPerShot * hoveredWMods.ShotPowerCostMultiplier;
+                    float firingMw = (effShotPwrP * burstP) / effCdP;
+                    float totalFiringMw = d.PowerConsumption + firingMw;
+                    lines.Add($"Power Draw: <b>{d.PowerConsumption:0.#} MW</b> idle  |  <color=#fbbf24><b>{totalFiringMw:0.#} MW</b> firing</color>{status}");
+                }
+                else
+                {
+                    lines.Add($"Power Draw: <b>{d.PowerConsumption:0.#} MW</b>{status}");
+                }
             }
             if (d.BuiltInPowerTransferCapacity > 0f)
                 lines.Add($"Heavy Bus Transfer: <color=#22d3ee><b>{d.BuiltInPowerTransferCapacity:0} MW</b></color>");
@@ -844,38 +929,51 @@ namespace VoxelStarship.UI
                     lines.Add($"<color=#818cf8><b>Shield Enhancers:</b> {sMods.ConnectedUpgradeCount} linked (x{sMods.CapacityMultiplier:0.##} Cap, x{sMods.RegenRateMultiplier:0.##} Regen, {sMods.DamageResistance * 100f:0}% Resist)</color>");
             }
             if (d.AmmoCapacity > 0f)
-                lines.Add($"Magazine ({WeaponLogisticsSolver.ResolveDepotOrConveyorKind(d)}): <color=#fbbf24><b>+{d.AmmoCapacity:0}</b></color>");
+            {
+                AmmoKind storageKind = WeaponLogisticsSolver.ResolveDepotOrConveyorKind(d);
+                string storageLabel = storageKind == AmmoKind.Fuel ? "Fuel Tank (Fusion Fuel)" : $"Magazine ({storageKind})";
+                lines.Add($"{storageLabel}: <color=#fbbf24><b>+{d.AmmoCapacity:0}</b></color>");
+            }
             if (d.IsAmmoConveyor)
-                lines.Add($"Ammo Feeder ({WeaponLogisticsSolver.ResolveDepotOrConveyorKind(d)}): <color=#cbd5e1>Fragile, Non-Explosive</color>");
+            {
+                AmmoKind pipeKind = WeaponLogisticsSolver.ResolveDepotOrConveyorKind(d);
+                string pipeLabel = pipeKind == AmmoKind.Fuel ? "Fuel Conduit Pipe" : $"Ammo Feeder ({pipeKind})";
+                lines.Add($"{pipeLabel}: <color=#cbd5e1>Fragile, Non-Explosive</color>");
+            }
             if (d.IsMultistructureHub)
             {
                 string hubLabel = d.UpgradeTarget switch
                 {
                     BlockUpgradeTarget.Shield => "Shield Multistructure Hub",
                     BlockUpgradeTarget.Engine => "Thruster Manifold Hub",
+                    BlockUpgradeTarget.Reactor => "Reactor Manifold Hub",
                     _ => "Energy Weapon Base Hub"
                 };
                 string hubDesc = d.UpgradeTarget switch
                 {
                     BlockUpgradeTarget.Shield => "links Shield Generators & Shield Upgrades",
                     BlockUpgradeTarget.Engine => "links Thrusters & Propulsion Enhancers",
+                    BlockUpgradeTarget.Reactor => "links Reactors & Reactor Upgrades",
                     _ => "links Energy Guns & Upgrades"
                 };
                 lines.Add($"<color=#22d3ee><b>{hubLabel}</b></color> ({hubDesc})");
             }
             if (!d.IsMultistructureHub && d.UpgradeTarget == BlockUpgradeTarget.Weapon && d.UpgradeStat != WeaponUpgradeStat.None)
             {
+                float cap = WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(d);
+                string capStr = cap > 0.01f ? $" (max +{cap:0.##})" : "";
                 string bonusTxt = d.UpgradeStat == WeaponUpgradeStat.ArmorPenetration
                     ? $"+{d.UpgradeBonusValue:0} AP & +20% Hull Mult"
-                    : $"+{d.UpgradeBonusValue * 100f:0}% {d.UpgradeStat}";
+                    : $"+{d.UpgradeBonusValue * 100f:0}% {d.UpgradeStat}{capStr}";
                 lines.Add($"Weapon Upgrade: <color=#c084fc><b>{bonusTxt}</b></color> (+{d.UpgradeShotPowerMultiplier * 100f:0}% Shot Power)");
             }
             if (!d.IsMultistructureHub && d.UpgradeTarget == BlockUpgradeTarget.Shield && d.ShieldUpgradeStat != ShieldUpgradeStat.None)
             {
+                float cap = WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(d);
                 string bonusTxt = d.ShieldUpgradeStat switch
                 {
-                    ShieldUpgradeStat.Capacity => $"+{d.UpgradeBonusValue * 100f:0}% Shield Capacity",
-                    ShieldUpgradeStat.RechargeRate => $"+{d.UpgradeBonusValue * 100f:0}% Recharge Speed & -14% Delay",
+                    ShieldUpgradeStat.Capacity => $"+{d.UpgradeBonusValue * 100f:0}% Shield Capacity{(cap > 0.01f ? $" (max +{cap:0})" : "")}",
+                    ShieldUpgradeStat.RechargeRate => $"+{d.UpgradeBonusValue * 100f:0}% Recharge{(cap > 0.01f ? $" (max +{cap:0}/s)" : "")} & -14% Delay",
                     ShieldUpgradeStat.DamageResistance => $"+{d.UpgradeBonusValue * 100f:0}% Shield Damage Resistance",
                     ShieldUpgradeStat.FastReboot => $"-{d.UpgradeBonusValue * 100f:0}% Shatter Reboot Threshold & +20% Regen",
                     _ => d.ShieldUpgradeStat.ToString()
@@ -884,15 +982,28 @@ namespace VoxelStarship.UI
             }
             if (!d.IsMultistructureHub && d.UpgradeTarget == BlockUpgradeTarget.Engine && d.ThrusterUpgradeStat != ThrusterUpgradeStat.None)
             {
+                float cap = WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(d);
                 string bonusTxt = d.ThrusterUpgradeStat switch
                 {
-                    ThrusterUpgradeStat.ThrustBoost => $"+{d.UpgradeBonusValue * 100f:0}% Thrust Force",
+                    ThrusterUpgradeStat.ThrustBoost => $"+{d.UpgradeBonusValue * 100f:0}% Thrust{(cap > 0.01f ? $" (max +{cap:0} kN)" : "")}",
                     ThrusterUpgradeStat.RampUpSpeed => $"-{d.UpgradeBonusValue * 100f:0}% Spool Ramp-Up Time",
-                    ThrusterUpgradeStat.Efficiency => $"+{d.UpgradeBonusValue * 100f:0}% Thrust & -{d.HeatDissipation:0} Heat",
+                    ThrusterUpgradeStat.Efficiency => $"+{d.UpgradeBonusValue * 100f:0}% Thrust{(cap > 0.01f ? $" (max +{cap:0} kN)" : "")} & -{d.HeatDissipation:0} Heat",
                     ThrusterUpgradeStat.VectorTorque => $"+{d.UpgradeBonusValue:0} kN·m Vector Turn Torque",
                     _ => d.ThrusterUpgradeStat.ToString()
                 };
                 lines.Add($"Thruster Upgrade: <color=#f59e0b><b>{bonusTxt}</b></color>");
+            }
+            if (!d.IsMultistructureHub && d.UpgradeTarget == BlockUpgradeTarget.Reactor && d.ReactorUpgradeStat != ReactorUpgradeStat.None)
+            {
+                float cap = WeaponLogisticsSolver.ResolveEffectiveMaxFlatGain(d);
+                string bonusTxt = d.ReactorUpgradeStat switch
+                {
+                    ReactorUpgradeStat.PowerOutput => $"+{d.UpgradeBonusValue * 100f:0}% Power{(cap > 0.01f ? $" (max +{cap:0} MW)" : "")}",
+                    ReactorUpgradeStat.HeatCooling => $"-{d.UpgradeBonusValue * 100f:0}% Reactor Heat{(cap > 0.01f ? $" (max -{cap:0})" : "")} & +{d.HeatDissipation:0} Cooling",
+                    ReactorUpgradeStat.Containment => $"+{d.UpgradeBonusValue * 100f:0}% Reactor HP{(cap > 0.01f ? $" (max +{cap:0} HP)" : "")} & -15% Blast Radius",
+                    _ => d.ReactorUpgradeStat.ToString()
+                };
+                lines.Add($"Reactor Upgrade: <color=#2dd4bf><b>{bonusTxt}</b></color>");
             }
 
             // Explicit visual connection status for ANY Multistructure Hub or Enhancer block
@@ -910,12 +1021,15 @@ namespace VoxelStarship.UI
                     BlockUpgradeTarget.Weapon => "Energy Weapon",
                     BlockUpgradeTarget.Shield => "Shield Generator",
                     BlockUpgradeTarget.Engine => "Thruster",
+                    BlockUpgradeTarget.Reactor => "Reactor",
                     _ => "System"
                 };
 
                 if (hostCount > 0)
                 {
-                    lines.Add($"Link Status: <color=#4ade80><b>CONNECTED to {hostCount} {targetName}(s)</b></color>");
+                    float sharePct = 100f / hostCount;
+                    string shareTxt = hostCount > 1 ? $" ({sharePct:0}% eff. each)" : "";
+                    lines.Add($"Link Status: <color=#4ade80><b>CONNECTED to {hostCount} {targetName}(s){shareTxt}</b></color>");
                 }
                 else
                 {
@@ -925,8 +1039,9 @@ namespace VoxelStarship.UI
                     lines.Add($"Link Status: <color=#f87171><b>UNCONNECTED — {fixHint}!</b></color>");
                 }
             }
+            float effHeatGen = Mathf.Max(0f, d.HeatGeneration - hoveredRMods.HeatReduction);
             if (d.HeatGeneration > 0f)
-                lines.Add($"Heat Gen: <color=#fb923c><b>+{d.HeatGeneration:0.#}</b></color>");
+                lines.Add($"Heat Gen: <color=#fb923c><b>+{effHeatGen:0.#}</b></color>{(hoveredRMods.HeatReduction > 0.1f ? $" <color=#2dd4bf>(-{hoveredRMods.HeatReduction:0.#} cooled)</color>" : "")}");
 
             if (d.WeaponDefinition != null)
             {
@@ -962,9 +1077,14 @@ namespace VoxelStarship.UI
                 float effHull = w.HullMultiplier + mods.BonusHullMultiplier;
                 float effShotPwr = w.PowerCostPerShot * mods.ShotPowerCostMultiplier;
 
+                int burstCount = Mathf.Max(1, w.BurstCount);
+                float ammoPerSec = (w.AmmoCostPerShot * burstCount) / Mathf.Max(0.05f, effCd);
+                string ammoCostTxt = w.AmmoCostPerShot > 0.01f
+                    ? $"{w.AmmoCostPerShot * burstCount:0} {reqAmmo} ({ammoPerSec:0.#}/s)"
+                    : "0 Ammo";
                 lines.Add($"Dmg: <b>{effDmg:0}</b>  |  Range: <b>{effRange:0}m</b>  |  Reload: <b>{effCd:0.##}s</b>");
                 lines.Add($"AP: <b>{effAp:0}</b>  |  Shield x<b>{w.ShieldMultiplier:0.##}</b>  |  Hull x<b>{effHull:0.##}</b>");
-                lines.Add($"Track: <b>{w.TrackingDegPerSec:0}°/s</b>  |  Shot Cost: <b>{effShotPwr:0} MW / {w.AmmoCostPerShot:0} {reqAmmo}</b>");
+                lines.Add($"Track: <b>{w.TrackingDegPerSec:0}°/s</b>  |  Shot: <b>{effShotPwr * burstCount:0} MW / {ammoCostTxt}</b>");
                 if (mods.HasAnyUpgrade)
                     lines.Add($"<color=#c084fc><b>Multistructure:</b> {mods.ConnectedUpgradeCount} active upgrade(s) linked!</color>");
                 if (validationVisualizer != null && validationVisualizer.IsShowingTurretLos)

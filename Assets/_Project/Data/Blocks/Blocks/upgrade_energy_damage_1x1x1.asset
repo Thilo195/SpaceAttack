@@ -17,6 +17,7 @@ MonoBehaviour:
   Category: 8
   Icon: {fileID: 0}
   Dimensions: {x: 1, y: 1, z: 1}
+  SlopeShape: 0
   EditorPrefab: {fileID: 0}
   StaticMesh: {fileID: 0}
   Material: {fileID: 2100000, guid: 1974e4512e9b1cd4c98b2c78350de498, type: 2}
@@ -35,6 +36,7 @@ MonoBehaviour:
   HeatGeneration: 15
   HeatDissipation: 0
   ThrustForce: 0
+  ThrusterRampUpSeconds: 0.65
   GyroTorque: 0
   AmmoCapacity: 0
   AmmoType: 0
@@ -45,7 +47,10 @@ MonoBehaviour:
   UpgradeTarget: 2
   UpgradeStat: 3
   ShieldUpgradeStat: 0
+  ThrusterUpgradeStat: 0
+  ReactorUpgradeStat: 0
   UpgradeBonusValue: 0.3
+  UpgradeMaxFlatGain: 15
   UpgradeShotPowerMultiplier: 0.3
   WeaponDefinition: {fileID: 0}
   HasGunBase: 0
