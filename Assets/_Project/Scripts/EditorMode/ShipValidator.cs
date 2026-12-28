@@ -152,11 +152,13 @@ namespace VoxelStarship.EditorMode
             // 3. Enclosed Heat Block Checks
             RunHeatEnclosureChecks(blocks, report);
 
-            // 3A. Reactor Multistructure & Fuel Logistics Pre-Pass (so fueled/upgraded reactor MW feeds into PowerNetworkSolver)
+            // 3A. Reactor Multistructure & Fuel Logistics Pre-Pass (compute feed port cells ONCE and reuse across all 3 solvers!)
+            var cachedFeedCells = new Vector3Int[blocks.Count][];
             var reactorPreNodes = new List<LogisticsBlockNode>(blocks.Count);
             for (int i = 0; i < blocks.Count; i++)
             {
                 Vector3Int[] feedCells = GridMath.GetFeedPortCells(blocks[i].Data.Position, blocks[i].Definition, blocks[i].Data.Rotation, blocks[i].OccupiedCells);
+                cachedFeedCells[i] = feedCells;
                 reactorPreNodes.Add(new LogisticsBlockNode
                 {
                     BlockIndex = i,
@@ -182,13 +184,11 @@ namespace VoxelStarship.EditorMode
                 bool isUnfedReactor = d.Category == BlockCategory.Reactor && reactorPre.UnfedReactorIndices.Contains(i);
                 float effectivePowerGen = isUnfedReactor ? 0f : (d.PowerGeneration + rMods.BonusPowerMW) * heatEfficiency;
 
-                Vector3Int[] feedCells = GridMath.GetFeedPortCells(b.Data.Position, d, b.Data.Rotation, b.OccupiedCells);
-
                 powerNodes.Add(new PowerBlockNode
                 {
                     BlockIndex = i,
                     Definition = d,
-                    OccupiedCells = feedCells,
+                    OccupiedCells = cachedFeedCells[i],
                     EffectivePowerGeneration = effectivePowerGen,
                     PowerDemand = d.PowerConsumption
                 });
@@ -209,12 +209,11 @@ namespace VoxelStarship.EditorMode
             for (int i = 0; i < blocks.Count; i++)
             {
                 report.BlockToIndex[blocks[i]] = i;
-                Vector3Int[] feedCells = GridMath.GetFeedPortCells(blocks[i].Data.Position, blocks[i].Definition, blocks[i].Data.Rotation, blocks[i].OccupiedCells);
                 logisticsNodes.Add(new LogisticsBlockNode
                 {
                     BlockIndex = i,
                     Definition = blocks[i].Definition,
-                    OccupiedCells = feedCells,
+                    OccupiedCells = cachedFeedCells[i],
                     PowerEfficiency = report.PowerNetwork.GetBlockEfficiency(i)
                 });
             }

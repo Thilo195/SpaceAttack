@@ -151,6 +151,25 @@ namespace VoxelStarship.EditorMode
         /// </summary>
         public static GameObject CreateFallbackVisual(BlockDefinitionSO def, Material fallbackMaterial, bool addCollider, bool mirrored = false)
         {
+            return CreateFallbackVisual(def, fallbackMaterial, addCollider, mirrored, out _, out _);
+        }
+
+        /// <summary>
+        /// Fast overload that also returns the single Renderer and Collider directly for simple
+        /// single-object blocks (Hull, Slope, Conduit, Cargo Hold, etc.) so ShipGrid can skip
+        /// expensive GetComponentsInChildren tree scans when loading 10,000+ block blueprints.
+        /// </summary>
+        public static GameObject CreateFallbackVisual(
+            BlockDefinitionSO def,
+            Material fallbackMaterial,
+            bool addCollider,
+            bool mirrored,
+            out Renderer singleRenderer,
+            out Collider singleCollider)
+        {
+            singleRenderer = null;
+            singleCollider = null;
+
             var root = new GameObject(def.BlockId);
             Material mat = def.Material != null ? def.Material : fallbackMaterial;
 
@@ -228,19 +247,24 @@ namespace VoxelStarship.EditorMode
             defaultMf.sharedMesh = mesh;
             defaultMr.sharedMaterial = mat;
 
+            bool hasChildRenderers = false;
             if (def.Category == BlockCategory.Engine)
             {
                 BuildThrusterGlowVisual(root.transform, def.Dimensions, out _, out _);
+                hasChildRenderers = true;
             }
             else if (IsLargeSphereReactor(def))
             {
                 BuildReactorGlowVisual(root.transform, def.Dimensions);
+                hasChildRenderers = true;
             }
             else if (IsExteriorCargoBay(def))
             {
                 BuildCargoBayForcefieldVisual(root.transform, def.Dimensions);
+                hasChildRenderers = true;
             }
 
+            Collider addedCol = null;
             if (addCollider)
             {
                 if (def.Category == BlockCategory.Slope)
@@ -248,6 +272,7 @@ namespace VoxelStarship.EditorMode
                     var mc = root.AddComponent<MeshCollider>();
                     mc.sharedMesh = mesh;
                     mc.convex = true;
+                    addedCol = mc;
                 }
                 else
                 {
@@ -258,7 +283,14 @@ namespace VoxelStarship.EditorMode
                         (def.Dimensions.y - 1) * 0.5f,
                         (def.Dimensions.z - 1) * 0.5f
                     );
+                    addedCol = bc;
                 }
+            }
+
+            if (!hasChildRenderers)
+            {
+                singleRenderer = defaultMr;
+                singleCollider = addedCol;
             }
 
             return root;

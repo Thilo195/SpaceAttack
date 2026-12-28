@@ -82,6 +82,7 @@ namespace VoxelStarship.EditorMode
                 }
             }
 
+            float dt = Time.unscaledDeltaTime;
             if (!ShipEditorHUD.IsAnyTextFieldFocused)
             {
                 Vector3 moveInput = Vector3.zero;
@@ -100,7 +101,7 @@ namespace VoxelStarship.EditorMode
 
                     Vector3 worldMove = forwardFlat * moveInput.z + rightFlat * moveInput.x + Vector3.up * moveInput.y;
                     float speedScale = Mathf.Lerp(0.6f, 6.0f, Mathf.InverseLerp(minDistance, maxDistance, _currentDistance));
-                    _targetPivot += worldMove * (keyboardPanSpeed * speedScale * Time.deltaTime);
+                    _targetPivot += worldMove * (keyboardPanSpeed * speedScale * dt);
                 }
 
                 if (keyboard.fKey.wasPressedThisFrame)
@@ -119,7 +120,7 @@ namespace VoxelStarship.EditorMode
                 }
             }
 
-            float t = 1f - Mathf.Exp(-smoothSpeed * Time.deltaTime);
+            float t = 1f - Mathf.Exp(-smoothSpeed * dt);
             _currentPivot = Vector3.Lerp(_currentPivot, _targetPivot, t);
             _currentYaw = Mathf.Lerp(_currentYaw, _targetYaw, t);
             _currentPitch = Mathf.Lerp(_currentPitch, _targetPitch, t);

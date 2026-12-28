@@ -12,12 +12,13 @@ namespace VoxelStarship.EditorMode
 
         private readonly Renderer[] _renderers;
         private readonly Collider[] _colliders;
-        private readonly Material[][] _originalMaterials;
-        private readonly MaterialPropertyBlock _propBlock = new MaterialPropertyBlock();
+        private Material[][] _originalMaterials;
+        private Color _cachedBaseColor;
         private Color? _highlightOverride;
         private bool _xrayOverrideActive;
         private Color _xrayTint;
 
+        private static MaterialPropertyBlock _sharedPropBlock;
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
 
@@ -33,23 +34,43 @@ namespace VoxelStarship.EditorMode
             VisualObject = visualObject;
             _renderers = visualObject.GetComponentsInChildren<Renderer>(true);
             _colliders = visualObject.GetComponentsInChildren<Collider>(true);
-            _originalMaterials = new Material[_renderers.Length][];
-            for (int i = 0; i < _renderers.Length; i++)
-            {
-                _originalMaterials[i] = _renderers[i] != null ? _renderers[i].sharedMaterials : null;
-            }
+            _cachedBaseColor = data.GetColor();
+            ApplyColor(_cachedBaseColor);
+        }
 
-            RefreshDisplayedColor();
+        /// <summary>
+        /// Zero-scan fast constructor for single-renderer/single-collider blocks (Hull, Slope, Conduit, etc.),
+        /// eliminating GetComponentsInChildren allocations and MaterialPropertyBlock allocations when loading 10,000+ blocks.
+        /// </summary>
+        public PlacedBlockInstance(
+            PlacedBlockData data,
+            BlockDefinitionSO definition,
+            Vector3Int[] occupiedCells,
+            GameObject visualObject,
+            Renderer singleRenderer,
+            Collider singleCollider,
+            Color preParsedColor)
+        {
+            Data = data;
+            Definition = definition;
+            OccupiedCells = occupiedCells;
+            VisualObject = visualObject;
+            _renderers = singleRenderer != null ? new[] { singleRenderer } : System.Array.Empty<Renderer>();
+            _colliders = singleCollider != null ? new[] { singleCollider } : System.Array.Empty<Collider>();
+            _cachedBaseColor = preParsedColor;
+            ApplyColor(_cachedBaseColor);
         }
 
         public void SetColor(Color color)
         {
             Data.SetColor(color);
+            _cachedBaseColor = color;
             RefreshDisplayedColor();
         }
 
         public void SetHighlightOverride(Color? overrideColor)
         {
+            if (_highlightOverride == overrideColor) return;
             _highlightOverride = overrideColor;
             RefreshDisplayedColor();
         }
@@ -63,6 +84,16 @@ namespace VoxelStarship.EditorMode
             }
         }
 
+        private void EnsureOriginalMaterialsCached()
+        {
+            if (_originalMaterials != null) return;
+            _originalMaterials = new Material[_renderers.Length][];
+            for (int i = 0; i < _renderers.Length; i++)
+            {
+                _originalMaterials[i] = _renderers[i] != null ? _renderers[i].sharedMaterials : null;
+            }
+        }
+
         public void SetXRayMaterialOverride(Material xrayMat, Color tint)
         {
             if (xrayMat == null)
@@ -71,6 +102,7 @@ namespace VoxelStarship.EditorMode
                 return;
             }
 
+            EnsureOriginalMaterialsCached();
             _xrayOverrideActive = true;
             _xrayTint = tint;
 
@@ -93,11 +125,14 @@ namespace VoxelStarship.EditorMode
             if (!_xrayOverrideActive) return;
             _xrayOverrideActive = false;
 
-            for (int i = 0; i < _renderers.Length; i++)
+            if (_originalMaterials != null)
             {
-                Renderer r = _renderers[i];
-                if (r == null || _originalMaterials[i] == null) continue;
-                r.sharedMaterials = _originalMaterials[i];
+                for (int i = 0; i < _renderers.Length; i++)
+                {
+                    Renderer r = _renderers[i];
+                    if (r == null || _originalMaterials[i] == null) continue;
+                    r.sharedMaterials = _originalMaterials[i];
+                }
             }
 
             RefreshDisplayedColor();
@@ -111,20 +146,25 @@ namespace VoxelStarship.EditorMode
                 return;
             }
 
-            ApplyColor(_highlightOverride ?? Data.GetColor());
+            ApplyColor(_highlightOverride ?? _cachedBaseColor);
         }
 
         public void ApplyColor(Color color)
         {
-            foreach (Renderer r in _renderers)
+            if (_renderers == null || _renderers.Length == 0) return;
+
+            _sharedPropBlock ??= new MaterialPropertyBlock();
+            _sharedPropBlock.Clear();
+            _sharedPropBlock.SetColor(BaseColorId, color);
+            _sharedPropBlock.SetColor(ColorId, color);
+
+            for (int i = 0; i < _renderers.Length; i++)
             {
+                Renderer r = _renderers[i];
                 if (r == null) continue;
                 // Preserve vibrant blue-white Star Destroyer ion nozzle glow regardless of hull paint color
-                if (!_xrayOverrideActive && r.name.StartsWith("ThrusterGlow_")) continue;
-                r.GetPropertyBlock(_propBlock);
-                _propBlock.SetColor(BaseColorId, color);
-                _propBlock.SetColor(ColorId, color);
-                r.SetPropertyBlock(_propBlock);
+                if (!_xrayOverrideActive && _renderers.Length > 1 && r.name.StartsWith("ThrusterGlow_")) continue;
+                r.SetPropertyBlock(_sharedPropBlock);
             }
         }
 

@@ -57,6 +57,11 @@ namespace VoxelStarship.EditorMode
         private SymmetryConfig _symmetryConfig;
         private bool _armorXRayActive;
         private Material _armorXRayGhostMat;
+        private Coroutine _activeLoadCoroutine;
+
+        public bool IsLoadingBlueprint { get; private set; }
+        public float BlueprintLoadProgress { get; private set; }
+        public string BlueprintLoadStatus { get; private set; }
 
         // Current hover state
         private bool _hasTarget;
@@ -135,6 +140,7 @@ namespace VoxelStarship.EditorMode
 
         private void Start()
         {
+            if (Time.timeScale <= 0f) Time.timeScale = 1f;
             if (editorCamera == null) editorCamera = Camera.main;
             if (shipGrid == null) shipGrid = FindAnyObjectByType<ShipGrid>();
             if (ghostPreview == null) ghostPreview = FindAnyObjectByType<GhostPreviewController>();
@@ -175,6 +181,8 @@ namespace VoxelStarship.EditorMode
 
         private void Update()
         {
+            if (IsLoadingBlueprint) return;
+
             var mouse = Mouse.current;
             var keyboard = Keyboard.current;
             if (mouse == null || keyboard == null || _selectedBlock == null) return;
@@ -1351,13 +1359,49 @@ namespace VoxelStarship.EditorMode
             return true;
         }
 
-        public void LoadBlueprint(ShipBlueprint bp)
+        public void LoadBlueprint(ShipBlueprint bp, bool allowProgressive = true, System.Action onCompleted = null)
         {
             if (bp == null) return;
+
+            if (_activeLoadCoroutine != null)
+            {
+                StopCoroutine(_activeLoadCoroutine);
+                _activeLoadCoroutine = null;
+            }
+            shipGrid.CancelProgressiveLoad();
+            IsLoadingBlueprint = false;
+
             History.Clear();
             CurrentLoadedBlueprintId = bp.BlueprintId;
             CurrentLoadedBlueprintName = bp.ShipName?.Trim();
-            shipGrid.LoadBlueprint(bp);
+
+            int blockCount = bp.Blocks != null ? bp.Blocks.Count : 0;
+            if (allowProgressive && Application.isPlaying && isActiveAndEnabled && blockCount > 400)
+            {
+                IsLoadingBlueprint = true;
+                BlueprintLoadProgress = 0f;
+                BlueprintLoadStatus = $"Loading '{bp.ShipName}'... 0 / {blockCount:N0} blocks (0%)";
+                _activeLoadCoroutine = StartCoroutine(shipGrid.LoadBlueprintProgressive(
+                    bp,
+                    onProgress: (p, done, total) =>
+                    {
+                        BlueprintLoadProgress = p;
+                        BlueprintLoadStatus = $"Loading '{bp.ShipName}'... {done:N0} / {total:N0} blocks ({Mathf.RoundToInt(p * 100f)}%)";
+                    },
+                    onCompleted: () =>
+                    {
+                        IsLoadingBlueprint = false;
+                        BlueprintLoadProgress = 1f;
+                        _activeLoadCoroutine = null;
+                        onCompleted?.Invoke();
+                    },
+                    frameBudgetMs: 8f));
+            }
+            else
+            {
+                shipGrid.LoadBlueprint(bp);
+                onCompleted?.Invoke();
+            }
         }
 
         public void CopyToClipboard(string shipName, bool asBase64 = true)
@@ -1381,6 +1425,14 @@ namespace VoxelStarship.EditorMode
 
         public void ResetShip()
         {
+            if (_activeLoadCoroutine != null)
+            {
+                StopCoroutine(_activeLoadCoroutine);
+                _activeLoadCoroutine = null;
+            }
+            shipGrid.CancelProgressiveLoad();
+            IsLoadingBlueprint = false;
+
             History.Clear();
             CurrentLoadedBlueprintId = null;
             CurrentLoadedBlueprintName = null;

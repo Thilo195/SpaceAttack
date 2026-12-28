@@ -52,18 +52,34 @@ namespace VoxelStarship.EditorMode
 
         public void Execute()
         {
-            for (int i = 0; i < _entries.Count; i++)
+            _grid.BeginBatchUpdate();
+            try
             {
-                BlockPlacementEntry e = _entries[i];
-                _grid.TryPlaceBlock(e.Definition, e.Origin, e.Rotation, e.Color, out _, e.IsMirrored);
+                for (int i = 0; i < _entries.Count; i++)
+                {
+                    BlockPlacementEntry e = _entries[i];
+                    _grid.TryPlaceBlock(e.Definition, e.Origin, e.Rotation, e.Color, out _, e.IsMirrored);
+                }
+            }
+            finally
+            {
+                _grid.EndBatchUpdate();
             }
         }
 
         public void Undo()
         {
-            for (int i = _entries.Count - 1; i >= 0; i--)
+            _grid.BeginBatchUpdate();
+            try
             {
-                _grid.RemoveBlockAt(_entries[i].Origin, _entries[i].Definition);
+                for (int i = _entries.Count - 1; i >= 0; i--)
+                {
+                    _grid.RemoveBlockAt(_entries[i].Origin, _entries[i].Definition);
+                }
+            }
+            finally
+            {
+                _grid.EndBatchUpdate();
             }
         }
     }
@@ -109,23 +125,39 @@ namespace VoxelStarship.EditorMode
 
         public void Execute()
         {
-            for (int i = 0; i < _snapshots.Count; i++)
+            _grid.BeginBatchUpdate();
+            try
             {
-                _grid.RemoveBlockAt(_snapshots[i].Origin, _snapshots[i].Definition);
+                for (int i = 0; i < _snapshots.Count; i++)
+                {
+                    _grid.RemoveBlockAt(_snapshots[i].Origin, _snapshots[i].Definition);
+                }
+            }
+            finally
+            {
+                _grid.EndBatchUpdate();
             }
         }
 
         public void Undo()
         {
-            for (int i = _snapshots.Count - 1; i >= 0; i--)
+            _grid.BeginBatchUpdate();
+            try
             {
-                BlockPlacementEntry s = _snapshots[i];
-                _grid.TryPlaceBlock(s.Definition, s.Origin, s.Rotation, s.Color, out _, s.IsMirrored);
-            }
+                for (int i = _snapshots.Count - 1; i >= 0; i--)
+                {
+                    BlockPlacementEntry s = _snapshots[i];
+                    _grid.TryPlaceBlock(s.Definition, s.Origin, s.Rotation, s.Color, out _, s.IsMirrored);
+                }
 
-            for (int i = 0; i < _removedCables.Count; i++)
+                for (int i = 0; i < _removedCables.Count; i++)
+                {
+                    _grid.SetCableAt(_removedCables[i].Cell, _removedCables[i].OldTier);
+                }
+            }
+            finally
             {
-                _grid.SetCableAt(_removedCables[i].Cell, _removedCables[i].OldTier);
+                _grid.EndBatchUpdate();
             }
         }
     }
@@ -147,17 +179,33 @@ namespace VoxelStarship.EditorMode
 
         public void Execute()
         {
-            for (int i = 0; i < _entries.Count; i++)
+            _grid.BeginBatchUpdate();
+            try
             {
-                _grid.SetCableAt(_entries[i].Cell, _entries[i].NewTier);
+                for (int i = 0; i < _entries.Count; i++)
+                {
+                    _grid.SetCableAt(_entries[i].Cell, _entries[i].NewTier);
+                }
+            }
+            finally
+            {
+                _grid.EndBatchUpdate();
             }
         }
 
         public void Undo()
         {
-            for (int i = _entries.Count - 1; i >= 0; i--)
+            _grid.BeginBatchUpdate();
+            try
             {
-                _grid.SetCableAt(_entries[i].Cell, _entries[i].OldTier);
+                for (int i = _entries.Count - 1; i >= 0; i--)
+                {
+                    _grid.SetCableAt(_entries[i].Cell, _entries[i].OldTier);
+                }
+            }
+            finally
+            {
+                _grid.EndBatchUpdate();
             }
         }
     }

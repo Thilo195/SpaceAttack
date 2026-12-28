@@ -57,6 +57,11 @@ namespace VoxelStarship.UI
             profile.EnsureStarterHangarIfEmpty(_savedBlueprints);
         }
 
+        private void OnDisable()
+        {
+            s_ActivePanelRects.Clear();
+        }
+
         private void OnDestroy()
         {
             if (PlayerProfileManager.Instance != null)

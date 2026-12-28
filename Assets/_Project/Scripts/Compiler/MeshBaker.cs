@@ -55,6 +55,25 @@ namespace VoxelStarship.Compiler
             return _sharedVertexColorMat;
         }
 
+        private sealed class CachedMeshArrays
+        {
+            public Vector3[] Vertices;
+            public Vector3[] Normals;
+            public Vector4[] Tangents;
+            public Vector2[] UVs;
+            public int[] Triangles;
+        }
+
+        private struct PreparedBlockMesh
+        {
+            public int BlockIndex;
+            public CachedMeshArrays Source;
+            public Vector3 LocalPos;
+            public Quaternion LocalRot;
+            public float GridScale;
+            public Color32 Color;
+        }
+
         public static BakedHullResult BakeStaticHull(
             List<StaticBlockEntry> entries,
             float gridScale,
@@ -76,10 +95,15 @@ namespace VoxelStarship.Compiler
                 ? overrideDefaultMaterial
                 : GetOrCreateDefaultVertexColorMaterial();
 
-            // Group CombineInstances by Material to minimize draw calls, tracking exact per-block vertex ranges
-            var groups = new Dictionary<Material, List<(CombineInstance combine, int blockIndex, int vertCount)>>();
-            var tempMeshes = new List<Mesh>(entries.Count);
-            int estimatedVertices = 0;
+            Quaternion align = forwardAlignment ?? Quaternion.identity;
+
+            // 1. Read each unique source Mesh's arrays ONCE and group entries by Material (zero per-block Mesh clones!)
+            var sourceCache = new Dictionary<Mesh, CachedMeshArrays>(32);
+            var groups = new Dictionary<Material, List<PreparedBlockMesh>>(16);
+            var groupOrder = new List<Material>(16);
+
+            int totalVertices = 0;
+            int totalTriangles = 0;
 
             for (int i = 0; i < entries.Count; i++)
             {
@@ -89,92 +113,182 @@ namespace VoxelStarship.Compiler
                     : ResolveReadableMesh(entry.Definition, entry.Data.IsMirrored);
                 if (sourceMesh == null) continue;
 
-                // Clone mesh and bake painted block color into vertex colors
-                Mesh coloredClone = CreateVertexColoredClone(sourceMesh, entry.Data.GetColor());
-                tempMeshes.Add(coloredClone);
-                estimatedVertices += coloredClone.vertexCount;
+                if (!sourceCache.TryGetValue(sourceMesh, out CachedMeshArrays cached))
+                {
+                    Vector3[] verts = sourceMesh.vertices;
+                    Vector3[] norms = sourceMesh.normals;
+                    if (norms == null || norms.Length != verts.Length)
+                    {
+                        sourceMesh.RecalculateNormals();
+                        norms = sourceMesh.normals;
+                    }
 
-                Quaternion align = forwardAlignment ?? Quaternion.identity;
+                    Vector2[] uvs = sourceMesh.uv;
+                    if (uvs == null || uvs.Length != verts.Length)
+                        uvs = new Vector2[verts.Length];
+
+                    Vector4[] tans = sourceMesh.tangents;
+                    if (tans == null || tans.Length != verts.Length)
+                    {
+                        sourceMesh.RecalculateTangents();
+                        tans = sourceMesh.tangents;
+                        if (tans == null || tans.Length != verts.Length)
+                            tans = new Vector4[verts.Length];
+                    }
+
+                    cached = new CachedMeshArrays
+                    {
+                        Vertices = verts,
+                        Normals = norms,
+                        Tangents = tans,
+                        UVs = uvs,
+                        Triangles = sourceMesh.triangles
+                    };
+                    sourceCache[sourceMesh] = cached;
+                }
+
+                if (cached.Vertices.Length == 0 || cached.Triangles.Length == 0) continue;
+
                 Vector3 localPos = align * (GridMath.GridToWorld(entry.Data.Position, gridScale) - centerOfMassOffset);
                 Quaternion localRot = align * entry.Data.Rotation.ToQuaternion();
-                Vector3 localScale = Vector3.one * gridScale;
 
                 Material groupMat = entry.Definition.Material != null ? entry.Definition.Material : fallbackMat;
-                if (!groups.TryGetValue(groupMat, out var list))
+                if (!groups.TryGetValue(groupMat, out List<PreparedBlockMesh> list))
                 {
-                    list = new List<(CombineInstance, int, int)>();
+                    list = new List<PreparedBlockMesh>(64);
                     groups[groupMat] = list;
+                    groupOrder.Add(groupMat);
                 }
 
-                list.Add((
-                    new CombineInstance
-                    {
-                        mesh = coloredClone,
-                        transform = Matrix4x4.TRS(localPos, localRot, localScale)
-                    },
-                    entry.BlockIndex,
-                    coloredClone.vertexCount
-                ));
+                list.Add(new PreparedBlockMesh
+                {
+                    BlockIndex = entry.BlockIndex,
+                    Source = cached,
+                    LocalPos = localPos,
+                    LocalRot = localRot,
+                    GridScale = gridScale,
+                    Color = entry.Data.GetColor()
+                });
+
+                totalVertices += cached.Vertices.Length;
+                totalTriangles += cached.Triangles.Length;
             }
 
-            // Combine each material group into one submesh, preserving exact vertex offsets per block for localized scorching
-            var materials = new List<Material>(groups.Count);
-            var submeshCombines = new List<CombineInstance>(groups.Count);
-            var tempGroupMeshes = new List<Mesh>(groups.Count);
-            var blockVertexRanges = new Dictionary<int, (int vertexStart, int vertexCount)>(entries.Count);
-            int runningVertexOffset = 0;
-
-            foreach (var kvp in groups)
+            if (totalVertices == 0)
             {
-                var groupList = kvp.Value;
-                var combines = new CombineInstance[groupList.Count];
+                return new BakedHullResult
+                {
+                    CombinedMesh = new Mesh { name = "EmptyBakedHull" },
+                    Materials = new Material[0],
+                    LocalBounds = new Bounds(Vector3.zero, Vector3.one)
+                };
+            }
+
+            // 2. Directly assemble flat vertex/normal/tangent/UV/color/submesh arrays with zero intermediate Mesh allocations
+            var outVerts = new Vector3[totalVertices];
+            var outNorms = new Vector3[totalVertices];
+            var outTans = new Vector4[totalVertices];
+            var outUvs = new Vector2[totalVertices];
+            var outColors = new Color32[totalVertices];
+            var submeshTris = new int[groupOrder.Count][];
+            var blockVertexRanges = new Dictionary<int, (int vertexStart, int vertexCount)>(entries.Count);
+
+            int vCursor = 0;
+
+            for (int g = 0; g < groupOrder.Count; g++)
+            {
+                List<PreparedBlockMesh> groupList = groups[groupOrder[g]];
+
+                int groupTriLen = 0;
+                for (int j = 0; j < groupList.Count; j++)
+                    groupTriLen += groupList[j].Source.Triangles.Length;
+
+                var tris = new int[groupTriLen];
+                int tCursor = 0;
+
                 for (int j = 0; j < groupList.Count; j++)
                 {
-                    combines[j] = groupList[j].combine;
-                    blockVertexRanges[groupList[j].blockIndex] = (runningVertexOffset, groupList[j].vertCount);
-                    runningVertexOffset += groupList[j].vertCount;
+                    PreparedBlockMesh item = groupList[j];
+                    CachedMeshArrays src = item.Source;
+                    int vCount = src.Vertices.Length;
+                    int vStart = vCursor;
+
+                    blockVertexRanges[item.BlockIndex] = (vStart, vCount);
+
+                    Vector3 pos = item.LocalPos;
+                    Quaternion rot = item.LocalRot;
+                    float scale = item.GridScale;
+                    Color32 col = item.Color;
+                    bool isIdentityRot = rot == Quaternion.identity;
+
+                    Vector3[] sVerts = src.Vertices;
+                    Vector3[] sNorms = src.Normals;
+                    Vector4[] sTans = src.Tangents;
+                    Vector2[] sUvs = src.UVs;
+
+                    if (isIdentityRot)
+                    {
+                        for (int k = 0; k < vCount; k++)
+                        {
+                            int dst = vStart + k;
+                            Vector3 sv = sVerts[k];
+                            outVerts[dst] = new Vector3(sv.x * scale + pos.x, sv.y * scale + pos.y, sv.z * scale + pos.z);
+                            outNorms[dst] = sNorms[k];
+                            outTans[dst] = sTans[k];
+                            outUvs[dst] = sUvs[k];
+                            outColors[dst] = col;
+                        }
+                    }
+                    else
+                    {
+                        for (int k = 0; k < vCount; k++)
+                        {
+                            int dst = vStart + k;
+                            outVerts[dst] = pos + rot * (sVerts[k] * scale);
+                            outNorms[dst] = rot * sNorms[k];
+                            Vector4 st = sTans[k];
+                            Vector3 rt = rot * new Vector3(st.x, st.y, st.z);
+                            outTans[dst] = new Vector4(rt.x, rt.y, rt.z, st.w);
+                            outUvs[dst] = sUvs[k];
+                            outColors[dst] = col;
+                        }
+                    }
+
+                    int[] sTris = src.Triangles;
+                    for (int k = 0; k < sTris.Length; k++)
+                    {
+                        tris[tCursor++] = sTris[k] + vStart;
+                    }
+
+                    vCursor += vCount;
                 }
 
-                var groupMesh = new Mesh { name = $"HullGroup_{kvp.Key.name}" };
-                if (estimatedVertices > 65000) groupMesh.indexFormat = IndexFormat.UInt32;
-
-                groupMesh.CombineMeshes(combines, mergeSubMeshes: true, useMatrices: true);
-                tempGroupMeshes.Add(groupMesh);
-
-                materials.Add(kvp.Key);
-                submeshCombines.Add(new CombineInstance
-                {
-                    mesh = groupMesh,
-                    transform = Matrix4x4.identity
-                });
+                submeshTris[g] = tris;
             }
 
             var finalMesh = new Mesh { name = "BakedStaticHullMesh" };
-            if (estimatedVertices > 65000) finalMesh.indexFormat = IndexFormat.UInt32;
+            if (totalVertices > 65000) finalMesh.indexFormat = IndexFormat.UInt32;
 
-            finalMesh.CombineMeshes(submeshCombines.ToArray(), mergeSubMeshes: false, useMatrices: false);
+            finalMesh.vertices = outVerts;
+            finalMesh.normals = outNorms;
+            finalMesh.tangents = outTans;
+            finalMesh.uv = outUvs;
+            finalMesh.colors32 = outColors;
+            finalMesh.subMeshCount = groupOrder.Count;
+            for (int g = 0; g < groupOrder.Count; g++)
+            {
+                finalMesh.SetTriangles(submeshTris[g], g, calculateBounds: false);
+            }
             finalMesh.RecalculateBounds();
             // Note: intentionally skip finalMesh.Optimize() so per-block vertex color ranges remain exact for localized damage scorching.
-
-            // Clean up all temporary staging meshes
-            for (int i = 0; i < tempMeshes.Count; i++)
-            {
-                if (Application.isPlaying) Object.Destroy(tempMeshes[i]);
-                else Object.DestroyImmediate(tempMeshes[i]);
-            }
-            for (int i = 0; i < tempGroupMeshes.Count; i++)
-            {
-                if (Application.isPlaying) Object.Destroy(tempGroupMeshes[i]);
-                else Object.DestroyImmediate(tempGroupMeshes[i]);
-            }
 
             return new BakedHullResult
             {
                 CombinedMesh = finalMesh,
-                Materials = materials.ToArray(),
+                Materials = groupOrder.ToArray(),
                 LocalBounds = finalMesh.bounds,
-                VertexCount = finalMesh.vertexCount,
-                TriangleCount = finalMesh.triangles.Length / 3,
+                VertexCount = totalVertices,
+                TriangleCount = totalTriangles / 3,
                 BlockVertexRanges = blockVertexRanges
             };
         }
@@ -187,38 +301,6 @@ namespace VoxelStarship.Compiler
                 Debug.LogWarning($"[MeshBaker] StaticMesh on '{def.BlockId}' does not have Read/Write Enabled in Import Settings. Falling back to procedural mesh.");
             }
             return ProceduralBlockMesh.GetOrCreate(def, mirrored);
-        }
-
-        private static Mesh CreateVertexColoredClone(Mesh source, Color blockColor)
-        {
-            var clone = new Mesh();
-            Vector3[] verts = source.vertices;
-            clone.vertices = verts;
-            clone.triangles = source.triangles;
-
-            if (source.normals != null && source.normals.Length == verts.Length)
-                clone.normals = source.normals;
-            else
-                clone.RecalculateNormals();
-
-            // Ensure consistent UV stream across all combined meshes
-            if (source.uv != null && source.uv.Length == verts.Length)
-                clone.uv = source.uv;
-            else
-                clone.uv = new Vector2[verts.Length];
-
-            // Preserve tangents so tangent-space normal maps render accurately on baked hulls
-            if (source.tangents != null && source.tangents.Length == verts.Length)
-                clone.tangents = source.tangents;
-            else
-                clone.RecalculateTangents();
-
-            Color32 c32 = blockColor;
-            var colors = new Color32[verts.Length];
-            for (int i = 0; i < colors.Length; i++) colors[i] = c32;
-            clone.colors32 = colors;
-
-            return clone;
         }
     }
 }

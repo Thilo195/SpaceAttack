@@ -202,6 +202,12 @@ namespace VoxelStarship.UI
             }
         }
 
+        private void OnDisable()
+        {
+            ActivePanelRects.Clear();
+            _isTypingText = false;
+        }
+
         private void OnDestroy()
         {
             if (_panelBgTex != null) Destroy(_panelBgTex);
@@ -349,10 +355,44 @@ namespace VoxelStarship.UI
                     _tooltipStyle);
             }
 
+            if (editorController.IsLoadingBlueprint)
+            {
+                DrawBlueprintLoadProgressOverlay(vWidth, vHeight);
+            }
+
             if (_statusToastTimer > 0f && !string.IsNullOrEmpty(_statusToast))
             {
                 Rect toastRect = new Rect((vWidth - 480f) * 0.5f, editorController.IsHologramLocked ? 126f : 92f, 480f, 36f);
                 GUI.Box(toastRect, _statusToast, _tooltipStyle);
+            }
+
+            // Release ShipNameField focus when pressing Enter/Escape or clicking outside UI panels
+            // so keyboard hotkeys and WASD camera controls are never trapped after naming a ship.
+            if (GUI.GetNameOfFocusedControl() == "ShipNameField")
+            {
+                Event ev = Event.current;
+                if (ev.type == EventType.KeyDown && (ev.keyCode == KeyCode.Return || ev.keyCode == KeyCode.KeypadEnter || ev.keyCode == KeyCode.Escape))
+                {
+                    GUI.FocusControl(null);
+                    ev.Use();
+                }
+                else if (ev.type == EventType.MouseDown)
+                {
+                    Vector2 guiMouse = ev.mousePosition;
+                    bool insideAnyPanel = false;
+                    for (int i = 0; i < ActivePanelRects.Count; i++)
+                    {
+                        if (ActivePanelRects[i].Contains(guiMouse))
+                        {
+                            insideAnyPanel = true;
+                            break;
+                        }
+                    }
+                    if (!insideAnyPanel)
+                    {
+                        GUI.FocusControl(null);
+                    }
+                }
             }
 
             _isTypingText = GUI.GetNameOfFocusedControl() == "ShipNameField";
@@ -1231,10 +1271,10 @@ namespace VoxelStarship.UI
 
                     if (GUILayout.Button($"{bp.ShipName} ({bp.ShipClass}, {bp.Blocks.Count} blocks)", GUILayout.Height(28)))
                     {
-                        editorController.LoadBlueprint(bp);
-                        _shipNameInput = bp.ShipName;
+                        string targetName = bp.ShipName;
+                        _shipNameInput = targetName;
                         _showLoadModal = false;
-                        ShowToast($"Loaded '{bp.ShipName}'.");
+                        editorController.LoadBlueprint(bp, allowProgressive: true, onCompleted: () => ShowToast($"Loaded '{targetName}'."));
                     }
 
                     Color prevBg = GUI.backgroundColor;
@@ -1260,10 +1300,10 @@ namespace VoxelStarship.UI
                     {
                         // Load as a fresh editable copy so saving creates a player blueprint
                         ShipBlueprint editableCopy = bp.Clone(generateNewId: true);
-                        editorController.LoadBlueprint(editableCopy);
-                        _shipNameInput = editableCopy.ShipName;
+                        string targetName = editableCopy.ShipName;
+                        _shipNameInput = targetName;
                         _showLoadModal = false;
-                        ShowToast($"Loaded template '{editableCopy.ShipName}'.");
+                        editorController.LoadBlueprint(editableCopy, allowProgressive: true, onCompleted: () => ShowToast($"Loaded template '{targetName}'."));
                     }
                 }
             }
@@ -1389,6 +1429,28 @@ namespace VoxelStarship.UI
                 var metaHud = FindAnyObjectByType<ShipyardMetaHUD>();
                 if (metaHud != null) _ = metaHud.RefreshSavedBlueprintsAsync();
             }
+        }
+
+        private void DrawBlueprintLoadProgressOverlay(float vWidth, float vHeight)
+        {
+            float w = 460f;
+            float h = 84f;
+            Rect box = new Rect((vWidth - w) * 0.5f, (vHeight - h) * 0.5f, w, h);
+            ActivePanelRects.Add(box);
+
+            GUI.Box(box, "", _panelStyle);
+            GUI.Label(new Rect(box.x + 16f, box.y + 12f, w - 32f, 24f),
+                $"<color=#7dd3fc><b>{editorController.BlueprintLoadStatus}</b></color>", _richLabelStyle);
+
+            Rect barBg = new Rect(box.x + 16f, box.y + 44f, w - 32f, 20f);
+            Color prev = GUI.color;
+            GUI.color = new Color(0.10f, 0.14f, 0.22f, 0.95f);
+            GUI.DrawTexture(barBg, Texture2D.whiteTexture);
+
+            float fillW = Mathf.Clamp01(editorController.BlueprintLoadProgress) * barBg.width;
+            GUI.color = new Color(0.18f, 0.78f, 0.98f, 1f);
+            GUI.DrawTexture(new Rect(barBg.x, barBg.y, fillW, barBg.height), Texture2D.whiteTexture);
+            GUI.color = prev;
         }
 
         private async void OpenLoadModalAsync()

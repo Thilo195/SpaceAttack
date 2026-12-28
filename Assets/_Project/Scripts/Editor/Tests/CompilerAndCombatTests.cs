@@ -285,6 +285,42 @@ namespace VoxelStarship.Tests
             Assert.AreEqual(0, blockedShip.Stats.ActiveCargoBayCount);
         }
 
+        [Test]
+        public void MeshBaker_DirectFlatArrayBake_HandlesHundredsOfRotatedBlocksWithExactVertexRanges()
+        {
+            BlockDefinitionSO hull = _catalog.GetBlockOrNull("hull_cube_1x1x1");
+            BlockDefinitionSO slope = _catalog.GetBlockOrNull("slope_2x1x1");
+            Assert.IsNotNull(hull);
+            Assert.IsNotNull(slope);
+
+            var entries = new List<StaticBlockEntry>(400);
+            for (int i = 0; i < 400; i++)
+            {
+                bool useSlope = (i % 5 == 0);
+                entries.Add(new StaticBlockEntry
+                {
+                    BlockIndex = i,
+                    Definition = useSlope ? slope : hull,
+                    Data = new PlacedBlockData(
+                        useSlope ? slope.BlockId : hull.BlockId,
+                        new Vector3Int(i % 20, (i / 20) % 5, (i / 100) * 3),
+                        new Vector3Int(0, (i % 4) * 90, 0),
+                        (i % 2 == 0) ? Color.gray : Color.cyan)
+                });
+            }
+
+            BakedHullResult baked = MeshBaker.BakeStaticHull(entries, 1f, Vector3.zero);
+            Assert.IsNotNull(baked.CombinedMesh);
+            _createdAssets.Add(baked.CombinedMesh);
+
+            Assert.Greater(baked.VertexCount, 400 * 12);
+            Assert.Greater(baked.TriangleCount, 400 * 6);
+            Assert.AreEqual(400, baked.BlockVertexRanges.Count, "Every baked block must have an exact vertex range recorded.");
+            Assert.AreEqual(baked.VertexCount, baked.CombinedMesh.normals.Length);
+            Assert.AreEqual(baked.VertexCount, baked.CombinedMesh.colors32.Length);
+            Assert.AreEqual(baked.VertexCount, baked.CombinedMesh.uv.Length);
+        }
+
         private static RuntimeBlockState FindBlockState(ShipVoxelDamageGrid grid, string blockId)
         {
             var field = typeof(ShipVoxelDamageGrid).GetField("_allBlocks", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);

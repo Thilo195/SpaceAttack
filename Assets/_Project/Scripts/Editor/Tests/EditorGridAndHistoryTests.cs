@@ -253,5 +253,72 @@ namespace VoxelStarship.Tests
                     System.IO.Directory.Delete(tempRepo.BlueprintsDirectory, recursive: true);
             }
         }
+
+        [Test]
+        public void LargeBlueprintLoad_BatchesGridChangedToSingleNotification_AndProgressiveLoaderMatchesSync()
+        {
+            const int countX = 20, countY = 5, countZ = 10; // 1,000 blocks
+            var bp = new ShipBlueprint { ShipName = "Dreadnought_1000", GridScale = 1f };
+            for (int x = 0; x < countX; x++)
+            {
+                for (int y = 0; y < countY; y++)
+                {
+                    for (int z = 0; z < countZ; z++)
+                    {
+                        string id = (x == 0 && y == 0 && z == 0) ? "cockpit_core_1x1x1" : "hull_cube_1x1x1";
+                        bp.Blocks.Add(new PlacedBlockData(id, new Vector3Int(x, y, z), Vector3Int.zero, new Color(0.35f, 0.42f, 0.50f)));
+                    }
+                }
+            }
+            bp.PowerCables.Add(new PowerCableCellData(new Vector3Int(0, 0, 0), CableTier.Tier1_Copper));
+            bp.PowerCables.Add(new PowerCableCellData(new Vector3Int(1, 0, 0), CableTier.Tier2_Superconductor));
+
+            int gridChangedCalls = 0;
+            _grid.OnGridChanged += () => gridChangedCalls++;
+
+            // 1. Synchronous LoadBlueprint must fire OnGridChanged EXACTLY ONCE for all 1,000 blocks!
+            _grid.LoadBlueprint(bp);
+            Assert.AreEqual(1000, _grid.BlockCount);
+            Assert.AreEqual(2, _grid.AllCables.Count);
+            Assert.AreEqual(1, gridChangedCalls, "LoadBlueprint must batch all 1,000 placements into a single OnGridChanged notification.");
+
+            // 2. Progressive coroutine loader must also fire OnGridChanged once and report progress up to 1.0
+            gridChangedCalls = 0;
+            float lastProgress = -1f;
+            bool completed = false;
+            var enumerator = _grid.LoadBlueprintProgressive(
+                bp,
+                onProgress: (p, done, total) =>
+                {
+                    Assert.GreaterOrEqual(p, lastProgress);
+                    lastProgress = p;
+                },
+                onCompleted: () => completed = true,
+                frameBudgetMs: 1.5f);
+
+            int steps = 0;
+            while (enumerator.MoveNext() && steps++ < 500) { }
+
+            Assert.IsTrue(completed, "Progressive load must invoke onCompleted.");
+            Assert.AreEqual(1f, lastProgress, 0.001f);
+            Assert.AreEqual(1000, _grid.BlockCount);
+            Assert.AreEqual(2, _grid.AllCables.Count);
+            Assert.AreEqual(1, gridChangedCalls, "LoadBlueprintProgressive must fire OnGridChanged once on completion.");
+
+            // 3. Batch DeleteBlocksCommand of 250 blocks must fire OnGridChanged ONCE (and Undo restores all 250 in 1 call)
+            var toDelete = new List<PlacedBlockInstance>(250);
+            for (int i = 0; i < 250; i++) toDelete.Add(_grid.AllBlocks[i]);
+
+            gridChangedCalls = 0;
+            var delCmd = new DeleteBlocksCommand(_grid, toDelete);
+            delCmd.Execute();
+            Assert.AreEqual(750, _grid.BlockCount);
+            Assert.AreEqual(1, gridChangedCalls, "Batch DeleteBlocksCommand must fire OnGridChanged once.");
+
+            gridChangedCalls = 0;
+            delCmd.Undo();
+            Assert.AreEqual(1000, _grid.BlockCount);
+            Assert.AreEqual(1, gridChangedCalls, "Undo of batch DeleteBlocksCommand must fire OnGridChanged once.");
+        }
     }
 }

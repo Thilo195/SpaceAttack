@@ -122,12 +122,14 @@ namespace VoxelStarship.Compiler
                 }
             }
 
-            // Pre-pass: Reactor multistructure upgrades & Fuel logistics so fueled/upgraded MW feeds into PowerNetworkSolver
+            // Pre-pass: Compute feed port cells ONCE per block and reuse across Reactor, Power, and Logistics solvers
+            var cachedFeedCells = new Vector3Int[resolvedBlocks.Count][];
             var reactorPreNodes = new List<LogisticsBlockNode>(resolvedBlocks.Count);
             for (int i = 0; i < resolvedBlocks.Count; i++)
             {
                 var (def, data, cells) = resolvedBlocks[i];
                 Vector3Int[] feedCells = GridMath.GetFeedPortCells(data.Position, def, data.Rotation, cells);
+                cachedFeedCells[i] = feedCells;
                 reactorPreNodes.Add(new LogisticsBlockNode
                 {
                     BlockIndex = i,
@@ -154,13 +156,11 @@ namespace VoxelStarship.Compiler
                 bool isUnfedReactor = def.Category == BlockCategory.Reactor && reactorPre.UnfedReactorIndices.Contains(i);
                 float effectivePowerGen = isUnfedReactor ? 0f : (def.PowerGeneration + rMods.BonusPowerMW) * heatMult;
 
-                Vector3Int[] feedCells = GridMath.GetFeedPortCells(data.Position, def, data.Rotation, cells);
-
                 powerNodes.Add(new PowerBlockNode
                 {
                     BlockIndex = i,
                     Definition = def,
-                    OccupiedCells = feedCells,
+                    OccupiedCells = cachedFeedCells[i],
                     EffectivePowerGeneration = effectivePowerGen,
                     PowerDemand = def.PowerConsumption
                 });
@@ -187,12 +187,11 @@ namespace VoxelStarship.Compiler
             for (int i = 0; i < resolvedBlocks.Count; i++)
             {
                 var (def, data, cells) = resolvedBlocks[i];
-                Vector3Int[] feedCells = GridMath.GetFeedPortCells(data.Position, def, data.Rotation, cells);
                 logisticsNodes.Add(new LogisticsBlockNode
                 {
                     BlockIndex = i,
                     Definition = def,
-                    OccupiedCells = feedCells,
+                    OccupiedCells = cachedFeedCells[i],
                     PowerEfficiency = powerNet.GetBlockEfficiency(i)
                 });
             }
@@ -485,7 +484,7 @@ namespace VoxelStarship.Compiler
                     BlockIndex = i,
                     Definition = def,
                     OccupiedGridCells = cells,
-                    StructuralCells = GridMath.GetFeedPortCells(data.Position, def, data.Rotation, cells),
+                    StructuralCells = cachedFeedCells[i],
                     LocalCenterPos = blockAvgLocalPos,
                     MaxHp = effectiveBlockMaxHp,
                     CurrentHp = effectiveBlockMaxHp,
