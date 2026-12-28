@@ -98,7 +98,12 @@ namespace VoxelStarship.EditorMode
         private Int3 _pasteRotation = Int3.Zero;
         private Vector3Int _pasteOrigin;
         private bool _isPasteValid;
+        private readonly List<GhostPreviewController.PasteGhostItem> _pastePreviewItems = new(64);
         private static readonly Color SelectionHighlightColor = new Color(0.28f, 0.92f, 1.0f, 1.0f);
+
+        private bool CanLockHologramMode =>
+            _toolMode == EditorToolMode.Place
+            || (_toolMode == EditorToolMode.Select && _isPastingClipboard && _copiedBlocks.Count > 0);
 
         private static readonly Vector3Int[] CardinalDirs =
         {
@@ -202,6 +207,7 @@ namespace VoxelStarship.EditorMode
                 if (!_isHologramLocked)
                 {
                     ghostPreview.Hide();
+                    ghostPreview.HidePastePreview();
                 }
                 ghostPreview.HideInspectOutline();
                 validationVisualizer?.HideTurretLOS();
@@ -269,14 +275,14 @@ namespace VoxelStarship.EditorMode
                 else _currentRotation = GridMath.Rotate90(_currentRotation, Vector3.forward, dir);
             }
 
-            // Hologram Lock toggle (L) & Satisfactory-style 3D Nudging when locked
-            if (_toolMode == EditorToolMode.Place && keyboard.lKey.wasPressedThisFrame)
+            // Hologram Lock toggle (L) & Satisfactory-style 3D Nudging when locked (works in BOTH Place and Select->Paste modes!)
+            if (CanLockHologramMode && keyboard.lKey.wasPressedThisFrame)
             {
                 ToggleHologramLock();
                 return;
             }
 
-            if (_isHologramLocked && _toolMode == EditorToolMode.Place)
+            if (_isHologramLocked && CanLockHologramMode)
             {
                 int step = ctrl ? 2 : 1;
                 Vector3Int nudge = Vector3Int.zero;
@@ -307,7 +313,14 @@ namespace VoxelStarship.EditorMode
 
                 if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
                 {
-                    if (ExecutePlaceAction())
+                    if (_toolMode == EditorToolMode.Select && _isPastingClipboard)
+                    {
+                        if (ExecutePasteClipboard())
+                        {
+                            _isHologramLocked = false;
+                        }
+                    }
+                    else if (ExecutePlaceAction())
                     {
                         _isHologramLocked = false;
                     }
@@ -329,6 +342,7 @@ namespace VoxelStarship.EditorMode
                     _hasBoxCorner1 = false;
                     _boxSelectArmed = false;
                     ghostPreview?.HideSelectionBox();
+                    ghostPreview?.HidePastePreview();
                     return;
                 }
                 ClearSelection();
@@ -392,7 +406,7 @@ namespace VoxelStarship.EditorMode
             _hasHoveredCell = false;
             _hasTarget = false;
 
-            if (_toolMode == EditorToolMode.Place && _isHologramLocked)
+            if (CanLockHologramMode && _isHologramLocked)
             {
                 _targetOrigin = _lockedOrigin;
                 _hasTarget = true;
@@ -420,7 +434,8 @@ namespace VoxelStarship.EditorMode
                         adjacentCell,
                         cardinalNormal,
                         _selectedBlock.Dimensions,
-                        _currentRotation
+                        _currentRotation,
+                        _selectedBlock.FootprintShape
                     );
                     _hasTarget = true;
                 }
@@ -438,7 +453,8 @@ namespace VoxelStarship.EditorMode
                         gridCell,
                         Vector3Int.up,
                         _selectedBlock.Dimensions,
-                        _currentRotation
+                        _currentRotation,
+                        _selectedBlock.FootprintShape
                     );
                     _hasTarget = true;
                 }
@@ -481,6 +497,7 @@ namespace VoxelStarship.EditorMode
             else
             {
                 ghostPreview.HideSelectionBox();
+                ghostPreview.HidePastePreview();
             }
 
             if (_toolMode != EditorToolMode.Place || !_hasTarget)
@@ -852,7 +869,7 @@ namespace VoxelStarship.EditorMode
 
         public void ToggleHologramLock()
         {
-            if (_toolMode != EditorToolMode.Place)
+            if (!CanLockHologramMode)
             {
                 _isHologramLocked = false;
                 return;
@@ -867,6 +884,13 @@ namespace VoxelStarship.EditorMode
                 _lockedOrigin = _targetOrigin;
                 _isHologramLocked = true;
                 _isHoldingPlace = false;
+            }
+            else if (_toolMode == EditorToolMode.Select && _isPastingClipboard)
+            {
+                _lockedOrigin = _pasteOrigin;
+                _targetOrigin = _pasteOrigin;
+                _hasTarget = true;
+                _isHologramLocked = true;
             }
         }
 
@@ -912,6 +936,7 @@ namespace VoxelStarship.EditorMode
                 _hasBoxCorner1 = false;
                 _boxSelectArmed = false;
                 ghostPreview?.HideSelectionBox();
+                ghostPreview?.HidePastePreview();
             }
             // Automatically enable Power X-Ray view when entering Cable mode so cables inside armor are immediately visible
             if (mode == EditorToolMode.Cable && powerOverlay != null && !powerOverlay.IsActive)
@@ -926,8 +951,10 @@ namespace VoxelStarship.EditorMode
         {
             SetToolMode(EditorToolMode.Select);
             _isPastingClipboard = false;
+            _isHologramLocked = false;
             _boxSelectArmed = !_boxSelectArmed;
             _hasBoxCorner1 = false;
+            ghostPreview?.HidePastePreview();
             if (!_boxSelectArmed) ghostPreview?.HideSelectionBox();
         }
 
@@ -941,7 +968,9 @@ namespace VoxelStarship.EditorMode
             _hasBoxCorner1 = false;
             _boxSelectArmed = false;
             _isPastingClipboard = false;
+            _isHologramLocked = false;
             ghostPreview?.HideSelectionBox();
+            ghostPreview?.HidePastePreview();
             shipValidator?.Revalidate();
         }
 
@@ -1001,7 +1030,10 @@ namespace VoxelStarship.EditorMode
         {
             if (_isPastingClipboard)
             {
-                ExecutePasteClipboard();
+                if (ExecutePasteClipboard() && _isHologramLocked)
+                {
+                    _isHologramLocked = false;
+                }
                 return;
             }
 
@@ -1071,6 +1103,7 @@ namespace VoxelStarship.EditorMode
 
             if (_hasBoxCorner1)
             {
+                ghostPreview.HidePastePreview();
                 Vector3Int cur = _hasHoveredCell ? _hoveredCell : _targetOrigin;
                 Vector3Int minC = Vector3Int.Min(_boxCorner1, cur);
                 Vector3Int maxC = Vector3Int.Max(_boxCorner1, cur);
@@ -1080,12 +1113,14 @@ namespace VoxelStarship.EditorMode
 
             if (_isPastingClipboard && _copiedBlocks.Count > 0 && _hasTarget)
             {
-                _pasteOrigin = _targetOrigin;
+                _pasteOrigin = _isHologramLocked ? _lockedOrigin : _targetOrigin;
                 Quaternion pasteQ = _pasteRotation.ToQuaternion();
 
                 Vector3Int minCell = new Vector3Int(int.MaxValue, int.MaxValue, int.MaxValue);
                 Vector3Int maxCell = new Vector3Int(int.MinValue, int.MinValue, int.MinValue);
                 _isPasteValid = true;
+                _pastePreviewItems.Clear();
+                var seen = new HashSet<(BlockDefinitionSO, Vector3Int, Int3, bool)>();
 
                 for (int i = 0; i < _copiedBlocks.Count; i++)
                 {
@@ -1095,18 +1130,41 @@ namespace VoxelStarship.EditorMode
                     if (!shipGrid.CanPlace(e.Definition, placedOrigin, placedRot))
                         _isPasteValid = false;
 
+                    if (seen.Add((e.Definition, placedOrigin, placedRot, e.IsMirrored)))
+                    {
+                        _pastePreviewItems.Add(new GhostPreviewController.PasteGhostItem
+                        {
+                            Definition = e.Definition,
+                            Origin = placedOrigin,
+                            Rotation = placedRot,
+                            IsMirrored = e.IsMirrored
+                        });
+                    }
+
                     if (_symmetryConfig.HasAnyMirror)
                     {
                         var mirrors = SymmetryHelper.ComputeAllMirrors(e.Definition, placedOrigin, placedRot, _symmetryConfig, e.IsMirrored);
                         for (int m = 0; m < mirrors.Count; m++)
                         {
                             MirroredPlacement mp = mirrors[m];
-                            if (mp.HasMirror && !shipGrid.CanPlace(mp.Definition, mp.Origin, mp.Rotation))
+                            if (!mp.HasMirror) continue;
+                            if (!shipGrid.CanPlace(mp.Definition, mp.Origin, mp.Rotation))
                                 _isPasteValid = false;
+
+                            if (seen.Add((mp.Definition, mp.Origin, mp.Rotation, mp.IsMirrored)))
+                            {
+                                _pastePreviewItems.Add(new GhostPreviewController.PasteGhostItem
+                                {
+                                    Definition = mp.Definition,
+                                    Origin = mp.Origin,
+                                    Rotation = mp.Rotation,
+                                    IsMirrored = mp.IsMirrored
+                                });
+                            }
                         }
                     }
 
-                    Vector3Int[] cells = GridMath.GetOccupiedCellsArray(placedOrigin, e.Definition.Dimensions, placedRot);
+                    Vector3Int[] cells = GridMath.GetOccupiedCellsArray(placedOrigin, e.Definition, placedRot);
                     for (int c = 0; c < cells.Length; c++)
                     {
                         minCell = Vector3Int.Min(minCell, cells[c]);
@@ -1114,19 +1172,21 @@ namespace VoxelStarship.EditorMode
                     }
                 }
 
+                ghostPreview.UpdatePastePreview(_pastePreviewItems, shipGrid.GridScale, _isPasteValid, _isHologramLocked);
                 if (minCell.x <= maxCell.x)
                 {
-                    ghostPreview.ShowSelectionBox(minCell, maxCell - minCell + Vector3Int.one, shipGrid.GridScale, _isPasteValid);
+                    ghostPreview.ShowSelectionBox(minCell, maxCell - minCell + Vector3Int.one, shipGrid.GridScale, _isPasteValid, _isHologramLocked);
                 }
                 return;
             }
 
             ghostPreview.HideSelectionBox();
+            ghostPreview.HidePastePreview();
         }
 
-        private void ExecutePasteClipboard()
+        private bool ExecutePasteClipboard()
         {
-            if (!_isPastingClipboard || _copiedBlocks.Count == 0 || !_isPasteValid) return;
+            if (!_isPastingClipboard || _copiedBlocks.Count == 0 || !_isPasteValid) return false;
 
             Quaternion pasteQ = _pasteRotation.ToQuaternion();
             var entries = new List<BlockPlacementEntry>(_copiedBlocks.Count * (_symmetryConfig.HasAnyMirror ? 4 : 1));
@@ -1174,7 +1234,9 @@ namespace VoxelStarship.EditorMode
             if (entries.Count > 0)
             {
                 History.ExecuteCommand(new PlaceBlocksCommand(shipGrid, entries));
+                return true;
             }
+            return false;
         }
 
         private static void ComputeRotatedPastePlacement(

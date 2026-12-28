@@ -347,7 +347,7 @@ namespace VoxelStarship.UI
                 DrawBlockInspectTooltip(vWidth, vHeight);
             }
 
-            if (editorController.IsHologramLocked && editorController.ToolMode == EditorToolMode.Place)
+            if (editorController.IsHologramLocked && (editorController.ToolMode == EditorToolMode.Place || editorController.IsPastingClipboard))
             {
                 Rect lockBanner = new Rect((vWidth - 660f) * 0.5f, 88f, 660f, 34f);
                 GUI.Box(lockBanner,
@@ -1326,7 +1326,7 @@ namespace VoxelStarship.UI
 
             string statusTxt;
             if (editorController.IsPastingClipboard)
-                statusTxt = $"<color=#38bdf8><b>PASTE ({copyCount}):</b> Click to stamp  |  R/T/G Rotate</color>";
+                statusTxt = $"<color=#38bdf8><b>PASTE ({copyCount}):</b> Click to stamp  |  R/T/G Rotate  |  L: Lock & Nudge</color>";
             else if (editorController.HasBoxCorner1)
                 statusTxt = "<color=#fbbf24><b>BOX SELECT:</b> Click 2nd corner...</color>";
             else if (editorController.IsBoxSelectArmed)

@@ -99,6 +99,20 @@ namespace VoxelStarship.Core
         InvertedCornerPyramid = 3
     }
 
+    /// <summary>
+    /// Custom non-box 3D voxel footprint shape for multi-cell blocks (missing corners, stars, crosses, manifolds).
+    /// </summary>
+    public enum BlockFootprintShape
+    {
+        Box = 0,
+        Star3D = 1,            // 3x3x3 with all 8 outer corners removed (19 voxels)
+        PlusCross3D = 2,       // 3x3x3 6-arm 3D cross/jack (7 voxels)
+        TShape = 3,            // 3D T-manifold (top bar + center stem)
+        HFrame = 4,            // 3D H-frame (two side columns + center bridge)
+        RoundedOctagon = 5,    // Round/octagonal XZ footprint with missing corners (e.g. 9x9x9 / 11x11x11 reactors)
+        RoundedCylinderZ = 6   // Round/octagonal XY cross-section along Z (e.g. 9x9 / 11x11 mega thrusters)
+    }
+
     public static class CableTierInfo
     {
         public static float GetCapacityMW(CableTier tier) => tier switch

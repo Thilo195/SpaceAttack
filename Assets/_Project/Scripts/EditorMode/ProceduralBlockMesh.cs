@@ -63,11 +63,13 @@ namespace VoxelStarship.EditorMode
             bool isEngine = def.Category == BlockCategory.Engine;
             bool isLargeReactor = IsLargeSphereReactor(def);
             bool isCargoBay = IsExteriorCargoBay(def);
+            bool isCustomFootprint = !isSlope && !isEngine && !isLargeReactor && !isCargoBay && def.FootprintShape != BlockFootprintShape.Box;
             bool directionalAtlas = !isSlope && UsesDirectionalAtlas(def);
             int baseShape = isSlope
                 ? (1 + (int)def.SlopeShape)
-                : (isEngine ? 10 : (isLargeReactor ? 20 : (isCargoBay ? 30 : 0)));
-            int shapeKey = mirrored ? (baseShape + 100) : baseShape;
+                : (isEngine ? 10 : (isLargeReactor ? 20 : (isCargoBay ? 30 : (isCustomFootprint ? 40 : 0))));
+            int footprintOffset = (int)def.FootprintShape * 1000;
+            int shapeKey = (mirrored ? (baseShape + 100) : baseShape) + footprintOffset;
             var key = (def.Dimensions, shapeKey, directionalAtlas);
 
             if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null)
@@ -76,15 +78,19 @@ namespace VoxelStarship.EditorMode
             Mesh mesh;
             if (isEngine)
             {
-                mesh = BuildThrusterWithBellNozzleMesh(def.Dimensions, directionalAtlas);
+                mesh = BuildThrusterWithBellNozzleMesh(def.Dimensions, directionalAtlas, def.FootprintShape);
             }
             else if (isLargeReactor)
             {
-                mesh = BuildLargeReactorPlatformAndSphereMesh(def.Dimensions, directionalAtlas);
+                mesh = BuildLargeReactorPlatformAndSphereMesh(def.Dimensions, directionalAtlas, def.FootprintShape);
             }
             else if (isCargoBay)
             {
                 mesh = BuildExteriorCargoBayMesh(def.Dimensions, directionalAtlas);
+            }
+            else if (isCustomFootprint)
+            {
+                mesh = BuildCustomVoxelFootprintMesh(def.Dimensions, def.FootprintShape, directionalAtlas);
             }
             else if (!isSlope)
             {
@@ -272,6 +278,15 @@ namespace VoxelStarship.EditorMode
                     var mc = root.AddComponent<MeshCollider>();
                     mc.sharedMesh = mesh;
                     mc.convex = true;
+                    addedCol = mc;
+                }
+                else if (def.FootprintShape != BlockFootprintShape.Box)
+                {
+                    // Non-convex MeshCollider on static editor blocks allows exact raycasting
+                    // through missing corners of Star3D, PlusCross3D, TShape, HFrame, and round mega-blocks!
+                    var mc = root.AddComponent<MeshCollider>();
+                    mc.sharedMesh = mesh;
+                    mc.convex = false;
                     addedCol = mc;
                 }
                 else
@@ -715,8 +730,10 @@ namespace VoxelStarship.EditorMode
         /// <summary>
         /// Builds an armored thruster casing (+Z) seamlessly joined to an open curved Star Destroyer
         /// hemispherical bell nozzle (-Z exhaust opening) with thick beveled rim and concave interior.
+        /// When FootprintShape == RoundedCylinderZ (9x9 / 11x11 mega thrusters), builds a rounded
+        /// cylindrical/octagonal drive barrel instead of a square box so corners stay completely open.
         /// </summary>
-        private static Mesh BuildThrusterWithBellNozzleMesh(Vector3Int dim, bool directionalAtlas)
+        private static Mesh BuildThrusterWithBellNozzleMesh(Vector3Int dim, bool directionalAtlas, BlockFootprintShape footprint = BlockFootprintShape.Box)
         {
             ComputeBellDimensions(dim, out float cx, out float cy, out float zLip, out float zSplit, out float outerR, out float innerR, out float coreR, out float zCore);
 
@@ -749,19 +766,37 @@ namespace VoxelStarship.EditorMode
             Vector2 frontMin = directionalAtlas ? new Vector2(AtlasPad, 0.5f + AtlasPad) : Vector2.zero;
             Vector2 frontMax = directionalAtlas ? new Vector2(0.5f - AtlasPad, 1f - AtlasPad) : new Vector2(dim.x, dim.y);
 
-            // 1. Forward Armored Drive Housing (zBodyStart .. z1) — outward-facing clockwise winding matching BuildBoxMesh
-            // Front (+Z)
-            AddQuad(new(x0, y0, z1), new(x1, y0, z1), new(x1, y1, z1), new(x0, y1, z1), frontMin, frontMax);
-            // Rear bulkhead behind bell (zBodyStart, facing -Z)
-            AddQuad(new(x1, y0, zBodyStart), new(x0, y0, zBodyStart), new(x0, y1, zBodyStart), new(x1, y1, zBodyStart), sideMin, sideMax);
-            // Left (-X)
-            AddQuad(new(x0, y0, zBodyStart), new(x0, y0, z1), new(x0, y1, z1), new(x0, y1, zBodyStart), sideMin, sideMax);
-            // Right (+X)
-            AddQuad(new(x1, y0, z1), new(x1, y0, zBodyStart), new(x1, y1, zBodyStart), new(x1, y1, z1), sideMin, sideMax);
-            // Top (+Y)
-            AddQuad(new(x0, y1, z1), new(x1, y1, z1), new(x1, y1, zBodyStart), new(x0, y1, zBodyStart), topMin, topMax);
-            // Bottom (-Y)
-            AddQuad(new(x0, y0, zBodyStart), new(x1, y0, zBodyStart), new(x1, y0, z1), new(x0, y0, z1), sideMin, sideMax);
+            if (footprint == BlockFootprintShape.RoundedCylinderZ)
+            {
+                // Round/octagonal mega-thruster drive barrel along Z (no protruding square box corners!)
+                float barrelR = Mathf.Min(dim.x, dim.y) * 0.46f;
+                var barrelProfile = new List<(float r, float z, float v)>
+                {
+                    (0.01f, z1, 0f),
+                    (barrelR * 0.88f, z1, 0.08f),
+                    (barrelR, z1 - 0.35f, 0.16f),
+                    (barrelR, zBodyStart + 0.35f, 0.84f),
+                    (barrelR * 0.82f, zBodyStart, 0.94f),
+                    (0.01f, zBodyStart, 1f)
+                };
+                AppendRevolvedSurface(verts, uvs, tris, barrelProfile, 16, cx, cy, sideMin, sideMax);
+            }
+            else
+            {
+                // 1. Forward Armored Drive Housing (zBodyStart .. z1) — outward-facing clockwise winding matching BuildBoxMesh
+                // Front (+Z)
+                AddQuad(new(x0, y0, z1), new(x1, y0, z1), new(x1, y1, z1), new(x0, y1, z1), frontMin, frontMax);
+                // Rear bulkhead behind bell (zBodyStart, facing -Z)
+                AddQuad(new(x1, y0, zBodyStart), new(x0, y0, zBodyStart), new(x0, y1, zBodyStart), new(x1, y1, zBodyStart), sideMin, sideMax);
+                // Left (-X)
+                AddQuad(new(x0, y0, zBodyStart), new(x0, y0, z1), new(x0, y1, z1), new(x0, y1, zBodyStart), sideMin, sideMax);
+                // Right (+X)
+                AddQuad(new(x1, y0, z1), new(x1, y0, zBodyStart), new(x1, y1, zBodyStart), new(x1, y1, z1), sideMin, sideMax);
+                // Top (+Y)
+                AddQuad(new(x0, y1, z1), new(x1, y1, z1), new(x1, y1, zBodyStart), new(x0, y1, zBodyStart), topMin, topMax);
+                // Bottom (-Y)
+                AddQuad(new(x0, y0, zBodyStart), new(x1, y0, zBodyStart), new(x1, y0, z1), new(x0, y0, z1), sideMin, sideMax);
+            }
 
             // 2. Revolved Star Destroyer Open Curved Hemisphere Bell Shroud (outer shell -> beveled rim -> concave inner wall)
             const int segs = 24;
@@ -1010,7 +1045,7 @@ namespace VoxelStarship.EditorMode
             sphereCenterY = platTop + sphereRadius * 0.96f;
         }
 
-        private static Mesh BuildLargeReactorPlatformAndSphereMesh(Vector3Int dim, bool useDirectionalAtlas)
+        private static Mesh BuildLargeReactorPlatformAndSphereMesh(Vector3Int dim, bool useDirectionalAtlas, BlockFootprintShape footprint = BlockFootprintShape.Box)
         {
             ComputeLargeReactorGeometry(dim, out float cx, out float cz, out float platTop, out float cy, out float sphereR);
 
@@ -1029,33 +1064,57 @@ namespace VoxelStarship.EditorMode
             Vector2 coreMin = useDirectionalAtlas ? new Vector2(AtlasPad, 0.5f + AtlasPad) : Vector2.zero;
             Vector2 coreMax = useDirectionalAtlas ? new Vector2(0.5f - AtlasPad, 1f - AtlasPad) : Vector2.one;
 
-            // 1. Sturdy Base Platform spanning full X x Z footprint
+            // 1. Base Platform (octagonal round platform when RoundedOctagon, or full square footprint for Box)
             float x0 = -0.5f, x1 = dim.x - 0.5f;
             float z0 = -0.5f, z1 = dim.z - 0.5f;
-            AppendAxisAlignedBox(verts, uvs, tris, x0, -0.5f, z0, x1, platTop, z1, sideMin, sideMax, topMin, topMax);
+            if (footprint == BlockFootprintShape.RoundedOctagon)
+            {
+                float platR = Mathf.Min(dim.x, dim.z) * 0.47f;
+                AppendVerticalCylinder(verts, uvs, tris, cx, cz, -0.5f, platTop, platR, platR * 0.96f, 16, sideMin, sideMax);
+            }
+            else
+            {
+                AppendAxisAlignedBox(verts, uvs, tris, x0, -0.5f, z0, x1, platTop, z1, sideMin, sideMax, topMin, topMax);
+            }
 
             // 2. Stepped octagonal pedestal collar supporting the sphere
             float collarR = sphereR * 0.78f;
             float collarTop = platTop + sphereR * 0.24f;
             AppendVerticalCylinder(verts, uvs, tris, cx, cz, platTop - 0.02f, collarTop, collarR * 1.12f, collarR * 0.92f, 12, sideMin, sideMax);
 
-            // 3. Four corner containment pylons rising from the platform to brace the sphere's equator
-            float pylonW = Mathf.Clamp(Mathf.Min(dim.x, dim.z) * 0.13f, 0.20f, 0.52f);
+            // 3. Four containment pylons rising from the platform to brace the sphere's equator
+            float pylonW = Mathf.Clamp(Mathf.Min(dim.x, dim.z) * 0.13f, 0.20f, 0.85f);
             float pylonTop = cy + sphereR * 0.22f;
-            float inset = pylonW * 0.65f;
-            float[] px = { x0 + inset, x1 - inset };
-            float[] pz = { z0 + inset, z1 - inset };
-            for (int ix = 0; ix < 2; ix++)
+            if (footprint == BlockFootprintShape.RoundedOctagon)
             {
-                for (int iz = 0; iz < 2; iz++)
+                // Place 4 pylons radially inside the octagonal perimeter so they never poke into missing corners
+                float radialDist = Mathf.Min(dim.x, dim.z) * 0.34f;
+                float hw = pylonW * 0.5f;
+                for (int k = 0; k < 4; k++)
                 {
-                    float hw = pylonW * 0.5f;
-                    AppendAxisAlignedBox(
-                        verts, uvs, tris,
-                        px[ix] - hw, platTop - 0.02f, pz[iz] - hw,
-                        px[ix] + hw, pylonTop, pz[iz] + hw,
-                        sideMin, sideMax, topMin, topMax
-                    );
+                    float ang = (k * 0.5f + 0.25f) * Mathf.PI;
+                    float px = cx + Mathf.Cos(ang) * radialDist;
+                    float pz = cz + Mathf.Sin(ang) * radialDist;
+                    AppendAxisAlignedBox(verts, uvs, tris, px - hw, platTop - 0.02f, pz - hw, px + hw, pylonTop, pz + hw, sideMin, sideMax, topMin, topMax);
+                }
+            }
+            else
+            {
+                float inset = pylonW * 0.65f;
+                float[] px = { x0 + inset, x1 - inset };
+                float[] pz = { z0 + inset, z1 - inset };
+                for (int ix = 0; ix < 2; ix++)
+                {
+                    for (int iz = 0; iz < 2; iz++)
+                    {
+                        float hw = pylonW * 0.5f;
+                        AppendAxisAlignedBox(
+                            verts, uvs, tris,
+                            px[ix] - hw, platTop - 0.02f, pz[iz] - hw,
+                            px[ix] + hw, pylonTop, pz[iz] + hw,
+                            sideMin, sideMax, topMin, topMax
+                        );
+                    }
                 }
             }
 
@@ -1427,6 +1486,81 @@ namespace VoxelStarship.EditorMode
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             CargoBayFieldCache[dim] = mesh;
+            return mesh;
+        }
+
+        // =========================================================================
+        // CUSTOM NON-BOX VOXEL FOOTPRINT MESHES (Star3D, PlusCross3D, TShape, HFrame)
+        // =========================================================================
+
+        /// <summary>
+        /// Builds a clean, face-culled 3D voxel shell matching the exact occupied cells of a non-box
+        /// BlockFootprintShape (e.g. 3x3x3 Star with missing corners, 3D Plus Cross, T-Manifold, H-Frame).
+        /// </summary>
+        private static Mesh BuildCustomVoxelFootprintMesh(Vector3Int dim, BlockFootprintShape shape, bool useDirectionalAtlas)
+        {
+            var verts = new List<Vector3>(256);
+            var uvs = new List<Vector2>(256);
+            var tris = new List<int>(384);
+
+            Vector2 frontMin = useDirectionalAtlas ? new Vector2(AtlasPad, 0.5f + AtlasPad) : Vector2.zero;
+            Vector2 frontMax = useDirectionalAtlas ? new Vector2(0.5f - AtlasPad, 1f - AtlasPad) : Vector2.one;
+            Vector2 backMin  = useDirectionalAtlas ? new Vector2(0.5f + AtlasPad, 0.5f + AtlasPad) : Vector2.zero;
+            Vector2 backMax  = useDirectionalAtlas ? new Vector2(1f - AtlasPad, 1f - AtlasPad) : Vector2.one;
+            Vector2 topMin   = useDirectionalAtlas ? new Vector2(AtlasPad, AtlasPad) : Vector2.zero;
+            Vector2 topMax   = useDirectionalAtlas ? new Vector2(0.5f - AtlasPad, 0.5f - AtlasPad) : Vector2.one;
+            Vector2 sideMin  = useDirectionalAtlas ? new Vector2(0.5f + AtlasPad, AtlasPad) : Vector2.zero;
+            Vector2 sideMax  = useDirectionalAtlas ? new Vector2(1f - AtlasPad, 0.5f - AtlasPad) : Vector2.one;
+
+            void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 uvMin, Vector2 uvMax)
+            {
+                int v0 = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
+                uvs.Add(new Vector2(uvMin.x, uvMin.y));
+                uvs.Add(new Vector2(uvMax.x, uvMin.y));
+                uvs.Add(new Vector2(uvMax.x, uvMax.y));
+                uvs.Add(new Vector2(uvMin.x, uvMax.y));
+                tris.Add(v0); tris.Add(v0 + 1); tris.Add(v0 + 2);
+                tris.Add(v0); tris.Add(v0 + 2); tris.Add(v0 + 3);
+            }
+
+            for (int x = 0; x < dim.x; x++)
+            {
+                for (int y = 0; y < dim.y; y++)
+                {
+                    for (int z = 0; z < dim.z; z++)
+                    {
+                        if (!GridMath.IsLocalCellOccupied(x, y, z, dim, shape)) continue;
+
+                        float x0 = x - 0.5f, x1 = x + 0.5f;
+                        float y0 = y - 0.5f, y1 = y + 0.5f;
+                        float z0 = z - 0.5f, z1 = z + 0.5f;
+
+                        // Emit only exposed exterior faces (shared internal faces are culled)
+                        if (!GridMath.IsLocalCellOccupied(x, y, z + 1, dim, shape))
+                            AddQuad(new(x0, y0, z1), new(x1, y0, z1), new(x1, y1, z1), new(x0, y1, z1), frontMin, frontMax);
+                        if (!GridMath.IsLocalCellOccupied(x, y, z - 1, dim, shape))
+                            AddQuad(new(x1, y0, z0), new(x0, y0, z0), new(x0, y1, z0), new(x1, y1, z0), backMin, backMax);
+                        if (!GridMath.IsLocalCellOccupied(x - 1, y, z, dim, shape))
+                            AddQuad(new(x0, y0, z0), new(x0, y0, z1), new(x0, y1, z1), new(x0, y1, z0), sideMin, sideMax);
+                        if (!GridMath.IsLocalCellOccupied(x + 1, y, z, dim, shape))
+                            AddQuad(new(x1, y0, z1), new(x1, y0, z0), new(x1, y1, z0), new(x1, y1, z1), sideMin, sideMax);
+                        if (!GridMath.IsLocalCellOccupied(x, y + 1, z, dim, shape))
+                            AddQuad(new(x0, y1, z1), new(x1, y1, z1), new(x1, y1, z0), new(x0, y1, z0), topMin, topMax);
+                        if (!GridMath.IsLocalCellOccupied(x, y - 1, z, dim, shape))
+                            AddQuad(new(x0, y0, z0), new(x1, y0, z0), new(x1, y0, z1), new(x0, y0, z1), sideMin, sideMax);
+                    }
+                }
+            }
+
+            var mesh = new Mesh { name = $"CustomVoxel_{shape}_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.colors32 = CreateWhiteColors(verts.Count);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
             return mesh;
         }
     }

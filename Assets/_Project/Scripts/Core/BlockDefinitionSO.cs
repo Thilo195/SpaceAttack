@@ -17,6 +17,8 @@ namespace VoxelStarship.Core
         public Vector3Int Dimensions = Vector3Int.one;
         [Tooltip("Geometry profile when Category == Slope (Wedge, Star Destroyer ArrowheadTriangle, or 3D CornerPyramid).")]
         public SlopeShape SlopeShape = SlopeShape.Wedge;
+        [Tooltip("Custom non-box voxel occupancy shape (Box, Star3D, PlusCross3D, TShape, HFrame, RoundedOctagon, RoundedCylinderZ).")]
+        public BlockFootprintShape FootprintShape = BlockFootprintShape.Box;
 
         [Header("Visuals & Baking")]
         [Tooltip("Prefab instantiated inside ShipEditorScene (must have Collider for raycasting).")]

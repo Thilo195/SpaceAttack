@@ -74,7 +74,8 @@ namespace VoxelStarship.EditorMode
             {
                 for (int i = _entries.Count - 1; i >= 0; i--)
                 {
-                    _grid.RemoveBlockAt(_entries[i].Origin, _entries[i].Definition);
+                    Vector3Int sampleCell = GridMath.GetFirstOccupiedCell(_entries[i].Origin, _entries[i].Definition, _entries[i].Rotation);
+                    _grid.RemoveBlockAt(sampleCell, _entries[i].Definition);
                 }
             }
             finally
@@ -130,7 +131,8 @@ namespace VoxelStarship.EditorMode
             {
                 for (int i = 0; i < _snapshots.Count; i++)
                 {
-                    _grid.RemoveBlockAt(_snapshots[i].Origin, _snapshots[i].Definition);
+                    Vector3Int sampleCell = GridMath.GetFirstOccupiedCell(_snapshots[i].Origin, _snapshots[i].Definition, _snapshots[i].Rotation);
+                    _grid.RemoveBlockAt(sampleCell, _snapshots[i].Definition);
                 }
             }
             finally

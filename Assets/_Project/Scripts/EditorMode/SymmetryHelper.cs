@@ -185,7 +185,7 @@ namespace VoxelStarship.EditorMode
             bool xHalf = config.XMode == SymmetryMode.XHalf;
             bool yHalf = config.YMode == SymmetryMode.XHalf;
             var origCells = new List<Vector3Int>(def.Dimensions.x * def.Dimensions.y * def.Dimensions.z);
-            GridMath.GetOccupiedCells(origin, def.Dimensions, rotation, origCells);
+            GridMath.GetOccupiedCells(origin, def, rotation, origCells);
             var origSet = new HashSet<Vector3Int>(origCells);
             var seenOrigins = new HashSet<(Vector3Int, Int3, bool)> { (origin, rotation.NormalizedRotation90(), sourceMirrored) };
 
@@ -213,7 +213,7 @@ namespace VoxelStarship.EditorMode
                 if (overlapCount == origCells.Count) continue; // Self-symmetric on this plane
 
                 var localOffsets = new List<Vector3Int>(mirrorDef.Dimensions.x * mirrorDef.Dimensions.y * mirrorDef.Dimensions.z);
-                GridMath.GetOccupiedCells(Vector3Int.zero, mirrorDef.Dimensions, mirrorRot, localOffsets);
+                GridMath.GetOccupiedCells(Vector3Int.zero, mirrorDef, mirrorRot, localOffsets);
                 Vector3Int localMin = localOffsets[0];
                 for (int i = 1; i < localOffsets.Count; i++)
                     localMin = Vector3Int.Min(localMin, localOffsets[i]);

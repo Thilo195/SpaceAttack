@@ -249,6 +249,69 @@ namespace VoxelStarship.Tests
             Assert.Greater(bayCap.CommandPointCost, baySmall.CommandPointCost);
         }
 
+        [Test]
+        public void MegaRoundThrustersReactorsAndNonBoxLargeUpgrades_ExistWithMissingCornerFootprints()
+        {
+            // 9x9 and 11x11 round mega thrusters
+            BlockDefinitionSO eng9 = RequireBlock("engine_super_dreadnought_9x9x18");
+            BlockDefinitionSO eng11 = RequireBlock("engine_executor_11x11x22");
+            Assert.AreEqual(BlockFootprintShape.RoundedCylinderZ, eng9.FootprintShape);
+            Assert.AreEqual(BlockFootprintShape.RoundedCylinderZ, eng11.FootprintShape);
+            Assert.Less(
+                VoxelStarship.EditorMode.GridMath.GetOccupiedCellsArray(Vector3Int.zero, eng9, Int3.Zero).Length,
+                9 * 9 * 18,
+                "9x9x18 mega thruster must omit corner voxels.");
+            Assert.Greater(eng11.ThrustForce, eng9.ThrustForce);
+
+            // 9x9x9 and 11x11x11 round mega reactors
+            BlockDefinitionSO r9 = RequireBlock("reactor_fusion_super_9x9x9");
+            BlockDefinitionSO r11 = RequireBlock("reactor_fusion_omega_11x11x11");
+            Assert.AreEqual(BlockFootprintShape.RoundedOctagon, r9.FootprintShape);
+            Assert.AreEqual(BlockFootprintShape.RoundedOctagon, r11.FootprintShape);
+            int r9Cells = VoxelStarship.EditorMode.GridMath.GetOccupiedCellsArray(Vector3Int.zero, r9, Int3.Zero).Length;
+            int r11Cells = VoxelStarship.EditorMode.GridMath.GetOccupiedCellsArray(Vector3Int.zero, r11, Int3.Zero).Length;
+            Assert.Less(r9Cells, 9 * 9 * 9, "9x9x9 round reactor must omit corner cells.");
+            Assert.Less(r11Cells, 11 * 11 * 11, "11x11x11 round reactor must omit corner cells.");
+            Assert.Greater(r11.PowerGeneration, r9.PowerGeneration);
+
+            // All 15 large non-box upgrades exist, are NOT simple boxes, and have valid UpgradeTarget
+            string[] largeUpgradeIds =
+            {
+                "upgrade_energy_damage_star_3x3x3",
+                "upgrade_energy_range_cross_3x3x3",
+                "upgrade_energy_firerate_hframe_3x2x3",
+                "upgrade_energy_pen_tshape_3x2x3",
+                "upgrade_reactor_output_star_3x3x3",
+                "upgrade_reactor_cooling_hframe_3x2x3",
+                "upgrade_reactor_containment_cross_3x3x3",
+                "upgrade_shield_capacity_star_3x3x3",
+                "upgrade_shield_regen_hframe_3x2x3",
+                "upgrade_shield_resist_tshape_3x2x3",
+                "upgrade_shield_reboot_cross_3x3x3",
+                "upgrade_thruster_boost_star_3x3x3",
+                "upgrade_thruster_ramp_cross_3x3x3",
+                "upgrade_thruster_efficiency_hframe_3x2x3",
+                "upgrade_thruster_vector_tshape_3x2x3"
+            };
+
+            foreach (string id in largeUpgradeIds)
+            {
+                BlockDefinitionSO def = RequireBlock(id);
+                Assert.AreEqual(BlockCategory.Utility, def.Category, id);
+                Assert.AreNotEqual(BlockFootprintShape.Box, def.FootprintShape, $"{id} must use a non-box footprint.");
+                Assert.AreNotEqual(BlockUpgradeTarget.None, def.UpgradeTarget, id);
+
+                Vector3Int[] occupied = VoxelStarship.EditorMode.GridMath.GetOccupiedCellsArray(Vector3Int.zero, def, Int3.Zero);
+                int boxVol = def.Dimensions.x * def.Dimensions.y * def.Dimensions.z;
+                Assert.Less(occupied.Length, boxVol, $"{id} must occupy fewer cells than its bounding box.");
+                Assert.Greater(occupied.Length, 0, id);
+
+                Mesh mesh = VoxelStarship.EditorMode.ProceduralBlockMesh.GetOrCreate(def);
+                Assert.IsNotNull(mesh, id);
+                Assert.Greater(mesh.vertexCount, 24, id);
+            }
+        }
+
         private BlockDefinitionSO RequireBlock(string blockId)
         {
             BlockDefinitionSO def = _catalog.GetBlockOrNull(blockId);

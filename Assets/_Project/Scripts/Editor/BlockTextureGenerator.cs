@@ -1412,10 +1412,13 @@ namespace VoxelStarship.EditorTools
                 else if (id == "reactor_fusion_medium_2x2x2") { if (ApplyBlockStats(d, 140f, 720f, 10f)) changed = true; }
                 else if (id == "reactor_fusion_heavy_3x3x3") { if (ApplyBlockStats(d, 400f, 1850f, 14f)) changed = true; }
                 else if (id == "reactor_fusion_capital_5x5x5") { if (ApplyBlockStats(d, 1500f, 5400f, 18f)) changed = true; }
+                else if (id == "reactor_fusion_super_9x9x9") { if (ApplyBlockStats(d, 5200f, 18500f, 24f)) changed = true; }
+                else if (id == "reactor_fusion_omega_11x11x11") { if (ApplyBlockStats(d, 8900f, 32000f, 28f)) changed = true; }
                 else if (id == "reactor_hub_1x1x1") { if (ApplyBlockStats(d, 16f, 150f, 10f)) changed = true; }
                 else if (id == "upgrade_reactor_output_1x1x1") { if (ApplyBlockStats(d, 20f, 115f, 8f)) changed = true; }
                 else if (id == "upgrade_reactor_cooling_1x1x1") { if (ApplyBlockStats(d, 18f, 115f, 8f)) changed = true; }
                 else if (id == "upgrade_reactor_containment_1x1x1") { if (ApplyBlockStats(d, 24f, 160f, 14f)) changed = true; }
+                else if (id.Contains("upgrade_") && (d.FootprintShape != BlockFootprintShape.Box || d.Dimensions != Vector3Int.one)) { /* Large non-box upgrades keep their custom stats */ }
                 else if (id.Contains("reactor")) { if (ApplyBlockStats(d, 22f, 140f, 6f)) changed = true; }
                 else if (id == "shield_dreadnought_2x2x2") { if (ApplyBlockStats(d, 160f, 950f, 16f)) changed = true; }
                 else if (id == "shield_titan_3x3x3") { if (ApplyBlockStats(d, 480f, 2600f, 22f)) changed = true; }
@@ -1453,6 +1456,16 @@ namespace VoxelStarship.EditorTools
                 {
                     if (ApplyBlockStats(d, 210f, 1350f, 18f)) changed = true;
                     if (Mathf.Abs(d.ThrusterRampUpSeconds - 3.2f) > 0.05f) { d.ThrusterRampUpSeconds = 3.2f; EditorUtility.SetDirty(d); changed = true; }
+                }
+                else if (id == "engine_super_dreadnought_9x9x18")
+                {
+                    if (ApplyBlockStats(d, 4200f, 22000f, 34f)) changed = true;
+                    if (Mathf.Abs(d.ThrusterRampUpSeconds - 6.8f) > 0.05f) { d.ThrusterRampUpSeconds = 6.8f; EditorUtility.SetDirty(d); changed = true; }
+                }
+                else if (id == "engine_executor_11x11x22")
+                {
+                    if (ApplyBlockStats(d, 7400f, 38000f, 38f)) changed = true;
+                    if (Mathf.Abs(d.ThrusterRampUpSeconds - 8.5f) > 0.05f) { d.ThrusterRampUpSeconds = 8.5f; EditorUtility.SetDirty(d); changed = true; }
                 }
                 else if (id == "engine_capital_3x3x9")
                 {

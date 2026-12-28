@@ -1,0 +1,68 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 23bba08d50b95f04c884d8cb1cd29b90, type: 3}
+  m_Name: engine_executor_11x11x22
+  m_EditorClassIdentifier: Assembly-CSharp::VoxelStarship.Core.BlockDefinitionSO
+  BlockId: engine_executor_11x11x22
+  DisplayName: Executor Mega-Drive (11x11x22 Round)
+  Category: 2
+  Icon: {fileID: 0}
+  Dimensions: {x: 11, y: 11, z: 22}
+  SlopeShape: 0
+  FootprintShape: 6
+  EditorPrefab: {fileID: 0}
+  StaticMesh: {fileID: 0}
+  Material: {fileID: 2100000, guid: 73eaa6887464db646a05f5cb69218e48, type: 2}
+  RuntimePrefab: {fileID: 0}
+  BakeIntoStaticHull: 1
+  MirroredVariant: {fileID: 0}
+  Mass: 7400
+  MaxHealth: 38000
+  ArmorValue: 38
+  RicochetAngleBonus: 0
+  ShieldCapacity: 0
+  PowerGeneration: 0
+  PowerConsumption: 2350
+  BuiltInPowerTransferCapacity: 0
+  SupportsEmbeddedCable: 1
+  HeatGeneration: 420
+  HeatDissipation: 0
+  ThrustForce: 82000
+  ThrusterRampUpSeconds: 8.5
+  GyroTorque: 0
+  AmmoCapacity: 0
+  AmmoType: 0
+  IsAmmoConveyor: 0
+  IsCargoBay: 0
+  CommandPointGeneration: 0
+  CommandPointCost: 145
+  IsMultistructureHub: 0
+  UpgradeTarget: 0
+  UpgradeStat: 0
+  ShieldUpgradeStat: 0
+  ThrusterUpgradeStat: 0
+  ReactorUpgradeStat: 0
+  UpgradeBonusValue: 0
+  UpgradeMaxFlatGain: 0
+  UpgradeShotPowerMultiplier: 0
+  WeaponDefinition: {fileID: 0}
+  HasGunBase: 0
+  Cost:
+    Steel: 4200
+    Copper: 3800
+    Titanium: 3400
+    Uranium: 1850
+  BuildTimeSeconds: 72
+  RequiresClearBack: 1
+  RequiresClearFront: 0
+  RequiresClearTop: 0
+  IsVolatile: 0

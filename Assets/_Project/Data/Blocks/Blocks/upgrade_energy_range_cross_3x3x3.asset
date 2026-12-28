@@ -1,0 +1,68 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 23bba08d50b95f04c884d8cb1cd29b90, type: 3}
+  m_Name: upgrade_energy_range_cross_3x3x3
+  m_EditorClassIdentifier: Assembly-CSharp::VoxelStarship.Core.BlockDefinitionSO
+  BlockId: upgrade_energy_range_cross_3x3x3
+  DisplayName: Deep-Space Optics (3x3x3 Cross)
+  Category: 8
+  Icon: {fileID: 0}
+  Dimensions: {x: 3, y: 3, z: 3}
+  SlopeShape: 0
+  FootprintShape: 2
+  EditorPrefab: {fileID: 0}
+  StaticMesh: {fileID: 0}
+  Material: {fileID: 2100000, guid: d0e41858a7a188642a9b4ec10b15c89b, type: 2}
+  RuntimePrefab: {fileID: 0}
+  BakeIntoStaticHull: 1
+  MirroredVariant: {fileID: 0}
+  Mass: 105
+  MaxHealth: 480
+  ArmorValue: 8
+  RicochetAngleBonus: 0
+  ShieldCapacity: 0
+  PowerGeneration: 0
+  PowerConsumption: 65
+  BuiltInPowerTransferCapacity: 0
+  SupportsEmbeddedCable: 1
+  HeatGeneration: 38
+  HeatDissipation: 0
+  ThrustForce: 0
+  ThrusterRampUpSeconds: 0.65
+  GyroTorque: 0
+  AmmoCapacity: 0
+  AmmoType: 0
+  IsAmmoConveyor: 0
+  IsCargoBay: 0
+  CommandPointGeneration: 0
+  CommandPointCost: 0
+  IsMultistructureHub: 0
+  UpgradeTarget: 2
+  UpgradeStat: 1
+  ShieldUpgradeStat: 0
+  ThrusterUpgradeStat: 0
+  ReactorUpgradeStat: 0
+  UpgradeBonusValue: 0.55
+  UpgradeMaxFlatGain: 120
+  UpgradeShotPowerMultiplier: 0.25
+  WeaponDefinition: {fileID: 0}
+  HasGunBase: 0
+  Cost:
+    Steel: 115
+    Copper: 165
+    Titanium: 135
+    Uranium: 15
+  BuildTimeSeconds: 9
+  RequiresClearBack: 0
+  RequiresClearFront: 0
+  RequiresClearTop: 0
+  IsVolatile: 0

@@ -1,0 +1,68 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 23bba08d50b95f04c884d8cb1cd29b90, type: 3}
+  m_Name: upgrade_thruster_vector_tshape_3x2x3
+  m_EditorClassIdentifier: Assembly-CSharp::VoxelStarship.Core.BlockDefinitionSO
+  BlockId: upgrade_thruster_vector_tshape_3x2x3
+  DisplayName: Vector Thruster Manifold (3x2x3 T)
+  Category: 8
+  Icon: {fileID: 0}
+  Dimensions: {x: 3, y: 2, z: 3}
+  SlopeShape: 0
+  FootprintShape: 3
+  EditorPrefab: {fileID: 0}
+  StaticMesh: {fileID: 0}
+  Material: {fileID: 2100000, guid: 968e3e471eae4d8419183ff7f7302938, type: 2}
+  RuntimePrefab: {fileID: 0}
+  BakeIntoStaticHull: 1
+  MirroredVariant: {fileID: 0}
+  Mass: 155
+  MaxHealth: 700
+  ArmorValue: 12
+  RicochetAngleBonus: 0
+  ShieldCapacity: 0
+  PowerGeneration: 0
+  PowerConsumption: 85
+  BuiltInPowerTransferCapacity: 0
+  SupportsEmbeddedCable: 1
+  HeatGeneration: 36
+  HeatDissipation: 0
+  ThrustForce: 0
+  ThrusterRampUpSeconds: 0.65
+  GyroTorque: 0
+  AmmoCapacity: 0
+  AmmoType: 0
+  IsAmmoConveyor: 0
+  IsCargoBay: 0
+  CommandPointGeneration: 0
+  CommandPointCost: 0
+  IsMultistructureHub: 0
+  UpgradeTarget: 3
+  UpgradeStat: 0
+  ShieldUpgradeStat: 0
+  ThrusterUpgradeStat: 4
+  ReactorUpgradeStat: 0
+  UpgradeBonusValue: 1400
+  UpgradeMaxFlatGain: 0
+  UpgradeShotPowerMultiplier: 0
+  WeaponDefinition: {fileID: 0}
+  HasGunBase: 0
+  Cost:
+    Steel: 155
+    Copper: 185
+    Titanium: 180
+    Uranium: 18
+  BuildTimeSeconds: 11
+  RequiresClearBack: 0
+  RequiresClearFront: 0
+  RequiresClearTop: 0
+  IsVolatile: 0

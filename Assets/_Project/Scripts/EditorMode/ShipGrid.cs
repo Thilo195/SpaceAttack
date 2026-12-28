@@ -180,7 +180,7 @@ namespace VoxelStarship.EditorMode
             if (def == null) return false;
 
             bool newIsSlope = IsNonMassiveSlope(def);
-            GridMath.GetOccupiedCells(origin, def.Dimensions, rotation, _scratchCells);
+            GridMath.GetOccupiedCells(origin, def, rotation, _scratchCells);
             for (int i = 0; i < _scratchCells.Count; i++)
             {
                 Vector3Int cell = _scratchCells[i];
@@ -217,7 +217,7 @@ namespace VoxelStarship.EditorMode
             if (!CanPlace(def, origin, cleanRot))
                 return false;
 
-            Vector3Int[] occupied = GridMath.GetOccupiedCellsArray(origin, def.Dimensions, cleanRot);
+            Vector3Int[] occupied = GridMath.GetOccupiedCellsArray(origin, def, cleanRot);
             var data = new PlacedBlockData(def.BlockId, origin, cleanRot, color, isMirrored);
 
             GameObject visual = SpawnEditorVisual(
@@ -434,8 +434,6 @@ namespace VoxelStarship.EditorMode
 
             blockCatalog.InitializeLookup();
 
-            bool prevAutoSync = Physics.autoSyncTransforms;
-            Physics.autoSyncTransforms = false;
             BeginBatchUpdate();
             try
             {
@@ -478,7 +476,6 @@ namespace VoxelStarship.EditorMode
             }
             finally
             {
-                Physics.autoSyncTransforms = prevAutoSync;
                 Physics.SyncTransforms();
                 EndBatchUpdate(notifyIfDirty: true);
             }
@@ -526,30 +523,20 @@ namespace VoxelStarship.EditorMode
                     if (_progressiveLoadVersion != loadToken)
                         yield break;
 
-                    bool prevAutoSync = Physics.autoSyncTransforms;
-                    Physics.autoSyncTransforms = false;
                     sw.Restart();
-
-                    try
+                    int processedThisFrame = 0;
+                    while (index < totalBlocks)
                     {
-                        int processedThisFrame = 0;
-                        while (index < totalBlocks)
+                        PlacedBlockData blockData = blueprint.Blocks[index++];
+                        if (blockData != null && blockCatalog.TryGetBlock(blockData.BlockId, out BlockDefinitionSO def))
                         {
-                            PlacedBlockData blockData = blueprint.Blocks[index++];
-                            if (blockData != null && blockCatalog.TryGetBlock(blockData.BlockId, out BlockDefinitionSO def))
-                            {
-                                TryPlaceBlock(def, blockData.Position, blockData.Rotation, blockData.GetColor(), out _, blockData.IsMirrored);
-                            }
-
-                            processedThisFrame++;
-                            // Check stopwatch every 32 blocks so timer overhead stays negligible
-                            if ((processedThisFrame & 31) == 0 && sw.Elapsed.TotalMilliseconds >= frameBudgetMs)
-                                break;
+                            TryPlaceBlock(def, blockData.Position, blockData.Rotation, blockData.GetColor(), out _, blockData.IsMirrored);
                         }
-                    }
-                    finally
-                    {
-                        Physics.autoSyncTransforms = prevAutoSync;
+
+                        processedThisFrame++;
+                        // Check stopwatch every 32 blocks so timer overhead stays negligible
+                        if ((processedThisFrame & 31) == 0 && sw.Elapsed.TotalMilliseconds >= frameBudgetMs)
+                            break;
                     }
 
                     float progress = totalBlocks > 0 ? (float)index / totalBlocks : 1f;

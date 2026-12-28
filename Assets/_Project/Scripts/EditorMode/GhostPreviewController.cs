@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using VoxelStarship.Core;
@@ -38,6 +39,21 @@ namespace VoxelStarship.EditorMode
         private LineRenderer[] _inspectOutline;
         private LineRenderer[] _selectionBoxOutline;
 
+        public struct PasteGhostItem
+        {
+            public BlockDefinitionSO Definition;
+            public Vector3Int Origin;
+            public Int3 Rotation;
+            public bool IsMirrored;
+        }
+
+        private const int MaxPastePreviewBlocks = 512;
+        private Transform _pastePreviewRoot;
+        private readonly List<GameObject> _pasteGhosts = new();
+        private readonly List<(BlockDefinitionSO def, bool mirrored)> _pasteGhostKeys = new();
+        private readonly Dictionary<Texture, Material> _pasteMatByTex = new();
+        private Material _pasteFallbackMat;
+
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
@@ -62,6 +78,12 @@ namespace VoxelStarship.EditorMode
             SetOutlineVisible(_primaryOutline, false);
             SetOutlineVisible(_inspectOutline, false);
             SetOutlineVisible(_selectionBoxOutline, false);
+
+            var pasteRootGo = new GameObject("PastePreviewGhosts");
+            pasteRootGo.transform.SetParent(transform, false);
+            _pastePreviewRoot = pasteRootGo.transform;
+            _pastePreviewRoot.gameObject.SetActive(false);
+            _pasteFallbackMat = new Material(_primaryMat);
         }
 
         private void OnDestroy()
@@ -69,6 +91,12 @@ namespace VoxelStarship.EditorMode
             if (_primaryMat != null) Destroy(_primaryMat);
             if (_mirroredMat != null) Destroy(_mirroredMat);
             if (_outlineLineMat != null) Destroy(_outlineLineMat);
+            if (_pasteFallbackMat != null) Destroy(_pasteFallbackMat);
+            foreach (var kvp in _pasteMatByTex)
+            {
+                if (kvp.Value != null) Destroy(kvp.Value);
+            }
+            _pasteMatByTex.Clear();
         }
 
         public void SetBlockDefinition(BlockDefinitionSO def, bool mirrored = false)
@@ -170,11 +198,11 @@ namespace VoxelStarship.EditorMode
             SetOutlineVisible(_inspectOutline, false);
         }
 
-        public void ShowSelectionBox(Vector3Int minCell, Vector3Int sizeCells, float gridScale, bool isValid = true)
+        public void ShowSelectionBox(Vector3Int minCell, Vector3Int sizeCells, float gridScale, bool isValid = true, bool isLocked = false)
         {
             Vector3 worldOrigin = GridMath.GridToWorld(minCell, gridScale);
             Color col = isValid
-                ? new Color(0.25f, 0.95f, 1.0f, 0.95f)
+                ? (isLocked ? lockedValidOutlineColor : new Color(0.25f, 0.95f, 1.0f, 0.95f))
                 : new Color(1.0f, 0.25f, 0.22f, 0.95f);
             UpdateBoxOutline(_selectionBoxOutline, worldOrigin, Quaternion.identity, sizeCells, gridScale, col);
         }
@@ -182,6 +210,88 @@ namespace VoxelStarship.EditorMode
         public void HideSelectionBox()
         {
             SetOutlineVisible(_selectionBoxOutline, false);
+        }
+
+        public void UpdatePastePreview(IReadOnlyList<PasteGhostItem> items, float gridScale, bool isValid, bool isLocked = false)
+        {
+            if (_pastePreviewRoot == null) return;
+            if (items == null || items.Count == 0)
+            {
+                HidePastePreview();
+                return;
+            }
+
+            _pastePreviewRoot.gameObject.SetActive(true);
+            int count = Mathf.Min(items.Count, MaxPastePreviewBlocks);
+
+            Color tint = isValid ? (isLocked ? lockedValidTint : validTint) : invalidTint;
+            if (_pasteFallbackMat != null)
+            {
+                _pasteFallbackMat.SetColor(BaseColorId, tint);
+                _pasteFallbackMat.SetColor(ColorId, tint);
+            }
+            foreach (var kvp in _pasteMatByTex)
+            {
+                if (kvp.Value == null) continue;
+                kvp.Value.SetColor(BaseColorId, tint);
+                kvp.Value.SetColor(ColorId, tint);
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                PasteGhostItem item = items[i];
+                if (item.Definition == null) continue;
+
+                Material mat = GetOrCreatePasteMaterial(item.Definition, tint);
+
+                while (_pasteGhosts.Count <= i)
+                {
+                    _pasteGhosts.Add(null);
+                    _pasteGhostKeys.Add((null, false));
+                }
+
+                if (_pasteGhosts[i] == null || _pasteGhostKeys[i].def != item.Definition || _pasteGhostKeys[i].mirrored != item.IsMirrored)
+                {
+                    GameObject slotObj = _pasteGhosts[i];
+                    RebuildGhost(ref slotObj, item.Definition, mat, $"PasteGhost_{i}", item.IsMirrored, _pastePreviewRoot);
+                    _pasteGhosts[i] = slotObj;
+                    _pasteGhostKeys[i] = (item.Definition, item.IsMirrored);
+                }
+
+                GameObject go = _pasteGhosts[i];
+                if (go == null) continue;
+                go.SetActive(true);
+                go.transform.position = GridMath.GridToWorld(item.Origin, gridScale);
+                go.transform.rotation = item.Rotation.ToQuaternion();
+                go.transform.localScale = Vector3.one * (gridScale * 1.004f);
+            }
+
+            for (int i = count; i < _pasteGhosts.Count; i++)
+            {
+                if (_pasteGhosts[i] != null) _pasteGhosts[i].SetActive(false);
+            }
+        }
+
+        public void HidePastePreview()
+        {
+            if (_pastePreviewRoot != null)
+                _pastePreviewRoot.gameObject.SetActive(false);
+        }
+
+        private Material GetOrCreatePasteMaterial(BlockDefinitionSO def, Color tint)
+        {
+            Texture blockTex = def.Material != null ? def.Material.GetTexture(BaseMapId) : null;
+            if (blockTex == null) return _pasteFallbackMat;
+
+            if (!_pasteMatByTex.TryGetValue(blockTex, out Material mat) || mat == null)
+            {
+                mat = new Material(_primaryMat) { name = $"PasteGhostMat_{blockTex.name}" };
+                mat.SetTexture(BaseMapId, blockTex);
+                mat.SetColor(BaseColorId, tint);
+                mat.SetColor(ColorId, tint);
+                _pasteMatByTex[blockTex] = mat;
+            }
+            return mat;
         }
 
         public void Hide()
@@ -197,10 +307,16 @@ namespace VoxelStarship.EditorMode
                 HideMirroredSlot(i);
         }
 
-        private void RebuildGhost(ref GameObject ghostSlot, BlockDefinitionSO def, Material mat, string prefix, bool mirrored = false)
+        private void RebuildGhost(ref GameObject ghostSlot, BlockDefinitionSO def, Material mat, string prefix, bool mirrored = false, Transform parentOverride = null)
         {
-            if (ghostSlot != null) Destroy(ghostSlot);
+            if (ghostSlot != null)
+            {
+                if (Application.isPlaying) Destroy(ghostSlot);
+                else DestroyImmediate(ghostSlot);
+            }
             if (def == null) return;
+
+            Transform targetParent = parentOverride != null ? parentOverride : transform;
 
             // Preserve the block's actual texture on the highlighted preview so orientation & part identity stay crystal clear
             Texture blockTex = def.Material != null ? def.Material.GetTexture(BaseMapId) : null;
@@ -208,18 +324,21 @@ namespace VoxelStarship.EditorMode
 
             if (def.EditorPrefab != null)
             {
-                ghostSlot = Instantiate(def.EditorPrefab, transform);
+                ghostSlot = Instantiate(def.EditorPrefab, targetParent);
             }
             else
             {
                 ghostSlot = ProceduralBlockMesh.CreateFallbackVisual(def, mat, addCollider: false, mirrored: mirrored);
-                ghostSlot.transform.SetParent(transform, false);
+                ghostSlot.transform.SetParent(targetParent, false);
             }
 
             ghostSlot.name = $"{prefix}_{def.BlockId}";
 
             foreach (Collider col in ghostSlot.GetComponentsInChildren<Collider>(true))
-                Destroy(col);
+            {
+                if (Application.isPlaying) Destroy(col);
+                else DestroyImmediate(col);
+            }
 
             SetLayerRecursively(ghostSlot, 2); // Ignore Raycast
 

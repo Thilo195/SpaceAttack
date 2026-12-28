@@ -88,7 +88,7 @@ namespace VoxelStarship.Compiler
                     continue;
                 }
 
-                Vector3Int[] cells = GridMath.GetOccupiedCellsArray(data.Position, def.Dimensions, data.Rotation);
+                Vector3Int[] cells = GridMath.GetOccupiedCellsArray(data.Position, def, data.Rotation);
                 int idx = resolvedBlocks.Count;
                 resolvedBlocks.Add((def, data, cells));
 
