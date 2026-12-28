@@ -1,0 +1,60 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 23bba08d50b95f04c884d8cb1cd29b90, type: 3}
+  m_Name: command_bridge_2x1x2
+  m_EditorClassIdentifier: Assembly-CSharp::VoxelStarship.Core.BlockDefinitionSO
+  BlockId: command_bridge_2x1x2
+  DisplayName: command_bridge_2x1x2
+  Category: 7
+  Icon: {fileID: 0}
+  Dimensions: {x: 2, y: 1, z: 2}
+  EditorPrefab: {fileID: 0}
+  StaticMesh: {fileID: 0}
+  Material: {fileID: 2100000, guid: 6320a088a903bf4449c12c2af0075f37, type: 2}
+  RuntimePrefab: {fileID: 0}
+  BakeIntoStaticHull: 1
+  MirroredVariant: {fileID: 0}
+  Mass: 64
+  MaxHealth: 920
+  ArmorValue: 24
+  RicochetAngleBonus: 0
+  ShieldCapacity: 0
+  PowerGeneration: 30
+  PowerConsumption: 0
+  BuiltInPowerTransferCapacity: 0
+  SupportsEmbeddedCable: 1
+  HeatGeneration: 0
+  HeatDissipation: 0
+  ThrustForce: 0
+  GyroTorque: 0
+  AmmoCapacity: 0
+  AmmoType: 0
+  IsAmmoConveyor: 0
+  CommandPointGeneration: 56
+  CommandPointCost: 0
+  IsMultistructureHub: 0
+  UpgradeTarget: 0
+  UpgradeStat: 0
+  ShieldUpgradeStat: 0
+  UpgradeBonusValue: 0
+  UpgradeShotPowerMultiplier: 0
+  WeaponDefinition: {fileID: 0}
+  HasGunBase: 0
+  Cost:
+    Steel: 25
+    Copper: 18
+    Titanium: 12
+    Uranium: 0
+  BuildTimeSeconds: 4
+  RequiresClearBack: 0
+  RequiresClearTop: 0
+  IsVolatile: 0

@@ -1,0 +1,51 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6ba80cd182215e5459ed3c2b0e7f28ed, type: 3}
+  m_Name: Weapon_FixedLaserLarge
+  m_EditorClassIdentifier: Assembly-CSharp::VoxelStarship.Core.WeaponDefinitionSO
+  WeaponId: weapon_fixed_laser_large
+  DisplayName: Heavy Fixed Laser Cannon (2x2x4)
+  Archetype: 4
+  Range: 260
+  FireCooldownSeconds: 2
+  BurstCount: 1
+  BurstIntervalSeconds: 0.16
+  BaseDamage: 310
+  ShieldMultiplier: 1.15
+  HullMultiplier: 1.45
+  ArmorPenetration: 38
+  SmallTargetMultiplier: 0.45
+  LargeTargetMultiplier: 1.45
+  InternalPenetrationDepth: 4.2
+  InternalDamageTransfer: 0.8
+  EmpDisruptionDuration: 0
+  CanRicochet: 1
+  TrackingDegPerSec: 18
+  FireAngleToleranceDeg: 3.5
+  MaxYawDeg: 10
+  MinPitchDeg: -10
+  MaxPitchDeg: 10
+  RecoilDistance: 0.12
+  RecoilRecoverySpeed: 4.5
+  ProjectileSpeed: 235
+  MaxTravelDistance: 5000
+  IsInstantBeam: 0
+  IsHoming: 0
+  HomingTurnRateDeg: 95
+  MissileHealth: 25
+  CanInterceptMissiles: 0
+  InterceptRange: 42
+  FlakProximityRadius: 2.2
+  PowerCostPerShot: 58
+  AmmoCostPerShot: 0
+  ProjectileColor: {r: 0.2, g: 0.82, b: 1, a: 1}
+  ProjectileScale: {x: 0.46, y: 0.46, z: 4.4}

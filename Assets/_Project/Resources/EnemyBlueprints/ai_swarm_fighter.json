@@ -1,0 +1,30 @@
+{
+  "blueprintId": "enemy-viper-swarm-fighter-v1",
+  "shipName": "Viper_Swarm_Fighter",
+  "authorName": "AI_Fleet",
+  "shipClass": "Fighter",
+  "gridScale": 1.0,
+  "blocks": [
+    { "blockId": "hull_cube_1x1x1", "position": { "x": 0, "y": 0, "z": 2 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#B91C1C" },
+    { "blockId": "cockpit_core_1x1x1", "position": { "x": 0, "y": 0, "z": 1 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#1F2937" },
+    { "blockId": "reactor_fusion_1x1x1", "position": { "x": 0, "y": 0, "z": 0 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#374151" },
+    { "blockId": "shield_gen_1x1x1", "position": { "x": 0, "y": 0, "z": -1 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#374151" },
+    { "blockId": "hull_cube_1x1x1", "position": { "x": -1, "y": 0, "z": 0 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#991B1B" },
+    { "blockId": "ammo_depot_1x1x1", "position": { "x": 1, "y": 0, "z": 0 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#991B1B" },
+    { "blockId": "hull_cube_1x1x1", "position": { "x": -1, "y": 0, "z": -1 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#4B5563" },
+    { "blockId": "hull_cube_1x1x1", "position": { "x": 1, "y": 0, "z": -1 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#4B5563" },
+    { "blockId": "slope_2x1x1", "position": { "x": 2, "y": 0, "z": -1 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#DC2626" },
+    { "blockId": "slope_2x1x1", "position": { "x": -2, "y": 0, "z": -1 }, "rotation": { "x": 0, "y": 180, "z": 0 }, "colorHex": "#DC2626" },
+    { "blockId": "engine_ion_1x1x2", "position": { "x": -1, "y": 0, "z": -3 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#1F2937" },
+    { "blockId": "engine_ion_1x1x2", "position": { "x": 1, "y": 0, "z": -3 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#1F2937" },
+    { "blockId": "turret_flak_1x1x1", "position": { "x": 1, "y": 1, "z": 0 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#E5E7EB" },
+    { "blockId": "turret_ion_1x1x1", "position": { "x": 0, "y": 1, "z": 2 }, "rotation": { "x": 0, "y": 0, "z": 0 }, "colorHex": "#E5E7EB" }
+  ],
+  "cables": [
+    { "position": { "x": 0, "y": 0, "z": 2 }, "tier": 1 },
+    { "position": { "x": -1, "y": 0, "z": 0 }, "tier": 1 },
+    { "position": { "x": -1, "y": 0, "z": -1 }, "tier": 1 },
+    { "position": { "x": 1, "y": 0, "z": 0 }, "tier": 1 },
+    { "position": { "x": 1, "y": 0, "z": -1 }, "tier": 1 }
+  ]
+}

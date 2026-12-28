@@ -1,0 +1,921 @@
+using System.Collections.Generic;
+using UnityEngine;
+using VoxelStarship.Core;
+
+namespace VoxelStarship.EditorMode
+{
+    public static class ProceduralBlockMesh
+    {
+        private static readonly Dictionary<(Vector3Int, int, bool), Mesh> MeshCache = new();
+        private const float AtlasPad = 0.008f;
+
+        /// <summary>
+        /// Returns true if the block uses a 2x2 directional face atlas (Front, Back, Top, Sides/Bottom)
+        /// instead of full-tile 0..1 structural armor UVs.
+        /// </summary>
+        public static bool UsesDirectionalAtlas(BlockDefinitionSO def)
+        {
+            if (def == null) return false;
+            if (def.Category == BlockCategory.Slope) return false;
+            if (def.Category != BlockCategory.Hull) return true;
+
+            string id = (def.BlockId ?? string.Empty).ToLowerInvariant();
+            return id.Contains("ammo") || id.Contains("rocket") || id.Contains("conveyor")
+                   || id.Contains("hub") || id.Contains("upgrade")
+                   || id.Contains("shield") || id.Contains("cockpit")
+                   || id.Contains("bridge") || id.Contains("conduit")
+                   || id.Contains("engine") || id.Contains("reactor") || id.Contains("turret");
+        }
+
+        public static Mesh GetOrCreateBox(Vector3Int dimensions, bool directionalAtlas)
+        {
+            var key = (dimensions, 0, directionalAtlas);
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null)
+                return cached;
+
+            Mesh mesh = BuildBoxMesh(dimensions, directionalAtlas);
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        public static Mesh GetOrCreate(BlockDefinitionSO def, bool mirrored = false)
+        {
+            if (def.StaticMesh != null && !mirrored) return def.StaticMesh;
+
+            bool isSlope = def.Category == BlockCategory.Slope;
+            bool isEngine = def.Category == BlockCategory.Engine;
+            bool directionalAtlas = !isSlope && UsesDirectionalAtlas(def);
+            int baseShape = isSlope ? (1 + (int)def.SlopeShape) : (isEngine ? 10 : 0);
+            int shapeKey = mirrored ? (baseShape + 100) : baseShape;
+            var key = (def.Dimensions, shapeKey, directionalAtlas);
+
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null)
+                return cached;
+
+            Mesh mesh;
+            if (isEngine)
+            {
+                mesh = BuildThrusterWithBellNozzleMesh(def.Dimensions, directionalAtlas);
+            }
+            else if (!isSlope)
+            {
+                mesh = BuildBoxMesh(def.Dimensions, directionalAtlas);
+            }
+            else
+            {
+                mesh = def.SlopeShape switch
+                {
+                    SlopeShape.ArrowheadTriangle => BuildArrowheadTriangleMesh(def.Dimensions),
+                    SlopeShape.CornerPyramid => BuildCornerPyramidMesh(def.Dimensions),
+                    SlopeShape.InvertedCornerPyramid => BuildInvertedCornerPyramidMesh(def.Dimensions),
+                    _ => BuildWedgeMesh(def.Dimensions)
+                };
+            }
+
+            if (mirrored)
+            {
+                mesh = CreateLocalXMirroredMesh(mesh, def.Dimensions);
+            }
+
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Creates an exact local-X reflection of a procedural block mesh (preserving grid bounds and outward winding)
+        /// so chiral 3D slopes like CornerPyramid mirror cleanly across X, Y, and Z planes.
+        /// </summary>
+        private static Mesh CreateLocalXMirroredMesh(Mesh source, Vector3Int dim)
+        {
+            float mirrorSumX = dim.x - 1f; // Reflects [-0.5, dim.x - 0.5] onto itself
+            Vector3[] srcVerts = source.vertices;
+            var verts = new Vector3[srcVerts.Length];
+            for (int i = 0; i < srcVerts.Length; i++)
+            {
+                Vector3 p = srcVerts[i];
+                verts[i] = new Vector3(mirrorSumX - p.x, p.y, p.z);
+            }
+
+            int[] srcTris = source.triangles;
+            var tris = new int[srcTris.Length];
+            for (int i = 0; i < srcTris.Length; i += 3)
+            {
+                // Reverse triangle winding after odd reflection so normals point outward
+                tris[i] = srcTris[i];
+                tris[i + 1] = srcTris[i + 2];
+                tris[i + 2] = srcTris[i + 1];
+            }
+
+            var mirrored = new Mesh { name = $"{source.name}_Mirrored" };
+            mirrored.vertices = verts;
+            mirrored.uv = source.uv;
+            mirrored.colors32 = source.colors32;
+            mirrored.triangles = tris;
+            mirrored.RecalculateNormals();
+            mirrored.RecalculateTangents();
+            mirrored.RecalculateBounds();
+            return mirrored;
+        }
+
+        /// <summary>
+        /// Creates a grid-aligned GameObject for a block when EditorPrefab is not yet assigned.
+        /// </summary>
+        public static GameObject CreateFallbackVisual(BlockDefinitionSO def, Material fallbackMaterial, bool addCollider, bool mirrored = false)
+        {
+            var root = new GameObject(def.BlockId);
+            Material mat = def.Material != null ? def.Material : fallbackMaterial;
+
+            if (def.Category == BlockCategory.Weapon)
+            {
+                bool isFixedCasemate = !def.HasGunBase && def.WeaponDefinition != null && def.WeaponDefinition.IsFixedArc;
+
+                // 1. Render the solid Gun Base (y == 0) or Fixed Laser Rear Breech (rear half of Z)
+                if (def.HasGunBase && def.Dimensions.y > 1)
+                {
+                    var mf = root.AddComponent<MeshFilter>();
+                    var mr = root.AddComponent<MeshRenderer>();
+                    mf.sharedMesh = GetOrCreateBox(new Vector3Int(def.Dimensions.x, 1, def.Dimensions.z), directionalAtlas: true);
+                    mr.sharedMaterial = mat;
+                }
+                else if (isFixedCasemate)
+                {
+                    int rearLen = Mathf.Max(1, def.Dimensions.z / 2);
+                    var mf = root.AddComponent<MeshFilter>();
+                    var mr = root.AddComponent<MeshRenderer>();
+                    mf.sharedMesh = GetOrCreateBox(new Vector3Int(def.Dimensions.x, def.Dimensions.y, rearLen), directionalAtlas: true);
+                    mr.sharedMaterial = mat;
+                }
+
+                // 2. Attach the ACTUAL 3D barbette/turret/barrels (matching CombatArenaScene 1:1!)
+                var weaponMountGo = new GameObject("WeaponVisual");
+                weaponMountGo.transform.SetParent(root.transform, false);
+
+                Vector3 avgCenter = new Vector3(
+                    (def.Dimensions.x - 1) * 0.5f,
+                    (def.Dimensions.y - 1) * 0.5f,
+                    (def.Dimensions.z - 1) * 0.5f
+                );
+
+                float dimScale;
+                if (isFixedCasemate)
+                {
+                    weaponMountGo.transform.localPosition = avgCenter;
+                    dimScale = 1f;
+                }
+                else if (def.HasGunBase && def.Dimensions.y > 1)
+                {
+                    weaponMountGo.transform.localPosition = avgCenter + Vector3.up * 0.5f;
+                    dimScale = Mathf.Max(1f, (def.Dimensions.x + (def.Dimensions.y - 1) + def.Dimensions.z) / 3f);
+                }
+                else
+                {
+                    weaponMountGo.transform.localPosition = avgCenter;
+                    dimScale = Mathf.Max(1f, (def.Dimensions.x + def.Dimensions.y + def.Dimensions.z) / 3f);
+                }
+
+                weaponMountGo.transform.localScale = Vector3.one * dimScale;
+                VoxelStarship.Compiler.TurretMount.BuildWeaponVisual(
+                    weaponMountGo.transform,
+                    def,
+                    Color.white,
+                    mat,
+                    out _, out _, out _,
+                    applyPropertyBlocks: false
+                );
+
+                if (addCollider)
+                {
+                    var bc = root.AddComponent<BoxCollider>();
+                    bc.size = def.Dimensions;
+                    bc.center = avgCenter;
+                }
+                return root;
+            }
+
+            var defaultMf = root.AddComponent<MeshFilter>();
+            var defaultMr = root.AddComponent<MeshRenderer>();
+
+            Mesh mesh = GetOrCreate(def, mirrored);
+            defaultMf.sharedMesh = mesh;
+            defaultMr.sharedMaterial = mat;
+
+            if (def.Category == BlockCategory.Engine)
+            {
+                BuildThrusterGlowVisual(root.transform, def.Dimensions, out _, out _);
+            }
+
+            if (addCollider)
+            {
+                if (def.Category == BlockCategory.Slope)
+                {
+                    var mc = root.AddComponent<MeshCollider>();
+                    mc.sharedMesh = mesh;
+                    mc.convex = true;
+                }
+                else
+                {
+                    var bc = root.AddComponent<BoxCollider>();
+                    bc.size = def.Dimensions;
+                    bc.center = new Vector3(
+                        (def.Dimensions.x - 1) * 0.5f,
+                        (def.Dimensions.y - 1) * 0.5f,
+                        (def.Dimensions.z - 1) * 0.5f
+                    );
+                }
+            }
+
+            return root;
+        }
+
+        private static Mesh BuildBoxMesh(Vector3Int dim, bool useDirectionalAtlas)
+        {
+            float x0 = -0.5f, x1 = dim.x - 0.5f;
+            float y0 = -0.5f, y1 = dim.y - 0.5f;
+            float z0 = -0.5f, z1 = dim.z - 0.5f;
+
+            Vector3[] v =
+            {
+                // Front (+Z)
+                new(x0, y0, z1), new(x1, y0, z1), new(x1, y1, z1), new(x0, y1, z1),
+                // Back (-Z)
+                new(x1, y0, z0), new(x0, y0, z0), new(x0, y1, z0), new(x1, y1, z0),
+                // Left (-X)
+                new(x0, y0, z0), new(x0, y0, z1), new(x0, y1, z1), new(x0, y1, z0),
+                // Right (+X)
+                new(x1, y0, z1), new(x1, y0, z0), new(x1, y1, z0), new(x1, y1, z1),
+                // Top (+Y)
+                new(x0, y1, z1), new(x1, y1, z1), new(x1, y1, z0), new(x0, y1, z0),
+                // Bottom (-Y)
+                new(x0, y0, z0), new(x1, y0, z0), new(x1, y0, z1), new(x0, y0, z1),
+            };
+
+            Vector2[] uv = new Vector2[24];
+            if (useDirectionalAtlas)
+            {
+                // 2x2 Quadrant Atlas (with bleed padding to prevent mipmap seams):
+                // Top-Left  (0..0.5, 0.5..1): Front (+Z)
+                // Top-Right (0.5..1, 0.5..1): Back (-Z)
+                // Bot-Left  (0..0.5, 0..0.5): Top (+Y), with V=max facing Forward (+Z)
+                // Bot-Right (0.5..1, 0..0.5): Sides (+X/-X) & Bottom (-Y), with U=min at Back (-Z), U=max at Front (+Z)
+                AssignQuadUV(uv, 0,  0f,   0.5f, 0.5f, 1f, flipU: true);  // Front (+Z)
+                AssignQuadUV(uv, 4,  0.5f, 1f,   0.5f, 1f, flipU: true);  // Back (-Z)
+                AssignQuadUV(uv, 8,  0.5f, 1f,   0f,   0.5f, flipU: false); // Left (-X): v0=z0(back)->uMin, v1=z1(front)->uMax
+                AssignQuadUV(uv, 12, 0.5f, 1f,   0f,   0.5f, flipU: true);  // Right (+X): v0=z1(front)->uMax, v1=z0(back)->uMin
+                AssignTopQuadUV(uv, 16, 0f, 0.5f, 0f, 0.5f);               // Top (+Y): v0,v1=z1(front)->vMax, v2,v3=z0(back)->vMin
+                AssignQuadUV(uv, 20, 0.5f, 1f,   0f,   0.5f, flipU: false); // Bottom (-Y)
+            }
+            else
+            {
+                // Full 0..dim tiling for structural hull plating
+                float sx = dim.x, sy = dim.y, sz = dim.z;
+                // Front (+Z)
+                uv[0] = new(sx, 0); uv[1] = new(0, 0); uv[2] = new(0, sy); uv[3] = new(sx, sy);
+                // Back (-Z)
+                uv[4] = new(sx, 0); uv[5] = new(0, 0); uv[6] = new(0, sy); uv[7] = new(sx, sy);
+                // Left (-X)
+                uv[8] = new(0, 0); uv[9] = new(sz, 0); uv[10] = new(sz, sy); uv[11] = new(0, sy);
+                // Right (+X)
+                uv[12] = new(sz, 0); uv[13] = new(0, 0); uv[14] = new(0, sy); uv[15] = new(sz, sy);
+                // Top (+Y)
+                uv[16] = new(0, sz); uv[17] = new(sx, sz); uv[18] = new(sx, 0); uv[19] = new(0, 0);
+                // Bottom (-Y)
+                uv[20] = new(0, 0); uv[21] = new(sx, 0); uv[22] = new(sx, sz); uv[23] = new(0, sz);
+            }
+
+            int[] t = new int[36];
+            for (int face = 0; face < 6; face++)
+            {
+                int vi = face * 4;
+                int ti = face * 6;
+                t[ti + 0] = vi + 0;
+                t[ti + 1] = vi + 1;
+                t[ti + 2] = vi + 2;
+                t[ti + 3] = vi + 0;
+                t[ti + 4] = vi + 2;
+                t[ti + 5] = vi + 3;
+            }
+
+            var mesh = new Mesh { name = $"FallbackBox_{dim.x}x{dim.y}x{dim.z}{(useDirectionalAtlas ? "_Atlas" : "")}" };
+            mesh.vertices = v;
+            mesh.uv = uv;
+            mesh.colors32 = CreateWhiteColors(v.Length);
+            mesh.triangles = t;
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AssignQuadUV(Vector2[] uv, int start, float u0, float u1, float v0, float v1, bool flipU)
+        {
+            float ua = u0 + AtlasPad;
+            float ub = u1 - AtlasPad;
+            float va = v0 + AtlasPad;
+            float vb = v1 - AtlasPad;
+
+            if (flipU)
+            {
+                uv[start + 0] = new Vector2(ub, va);
+                uv[start + 1] = new Vector2(ua, va);
+                uv[start + 2] = new Vector2(ua, vb);
+                uv[start + 3] = new Vector2(ub, vb);
+            }
+            else
+            {
+                uv[start + 0] = new Vector2(ua, va);
+                uv[start + 1] = new Vector2(ub, va);
+                uv[start + 2] = new Vector2(ub, vb);
+                uv[start + 3] = new Vector2(ua, vb);
+            }
+        }
+
+        private static void AssignTopQuadUV(Vector2[] uv, int start, float u0, float u1, float v0, float v1)
+        {
+            float ua = u0 + AtlasPad;
+            float ub = u1 - AtlasPad;
+            float va = v0 + AtlasPad;
+            float vb = v1 - AtlasPad;
+
+            // v0=(x0,z1), v1=(x1,z1), v2=(x1,z0), v3=(x0,z0) -> front (+Z) at top (vb)
+            uv[start + 0] = new Vector2(ua, vb);
+            uv[start + 1] = new Vector2(ub, vb);
+            uv[start + 2] = new Vector2(ub, va);
+            uv[start + 3] = new Vector2(ua, va);
+        }
+
+        /// <summary>
+        /// Flat-shaded armor wedge tapering along +X (full height at x0, tapered to y0 at x1).
+        /// </summary>
+        private static Mesh BuildWedgeMesh(Vector3Int dim)
+        {
+            float x0 = -0.5f, x1 = dim.x - 0.5f;
+            float y0 = -0.5f, y1 = dim.y - 0.5f;
+            float z0 = -0.5f, z1 = dim.z - 0.5f;
+
+            Vector3 blb = new(x0, y0, z0);
+            Vector3 brb = new(x1, y0, z0);
+            Vector3 blt = new(x0, y1, z0);
+            Vector3 flb = new(x0, y0, z1);
+            Vector3 frb = new(x1, y0, z1);
+            Vector3 flt = new(x0, y1, z1);
+
+            Vector3[] v =
+            {
+                // Bottom (-Y)
+                blb, brb, frb, blb, frb, flb,
+                // Left (-X)
+                flb, flt, blt, flb, blt, blb,
+                // Back (-Z)
+                blb, blt, brb,
+                // Front (+Z)
+                flb, frb, flt,
+                // Slope (+X/+Y)
+                blt, flt, frb, blt, frb, brb
+            };
+
+            float sx = dim.x;
+            float sy = dim.y;
+            float sz = dim.z;
+            float slopeTiles = Mathf.Max(1f, Mathf.Round(Mathf.Sqrt(sx * sx + sy * sy)));
+
+            Vector2[] uv =
+            {
+                // Bottom (-Y)
+                new(0, 0), new(sx, 0), new(sx, sz), new(0, 0), new(sx, sz), new(0, sz),
+                // Left (-X)
+                new(sz, 0), new(sz, sy), new(0, sy), new(sz, 0), new(0, sy), new(0, 0),
+                // Back (-Z)
+                new(0, 0), new(0, sy), new(sx, 0),
+                // Front (+Z)
+                new(0, 0), new(sx, 0), new(0, sy),
+                // Slope (+X/+Y) - tiles cleanly down the angled armor ramp
+                new(0, slopeTiles), new(sz, slopeTiles), new(sz, 0), new(0, slopeTiles), new(sz, 0), new(0, 0)
+            };
+
+            int[] t = new int[v.Length];
+            for (int i = 0; i < v.Length; i++) t[i] = i;
+
+            var mesh = new Mesh { name = $"FallbackWedge_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.vertices = v;
+            mesh.uv = uv;
+            mesh.colors32 = CreateWhiteColors(v.Length);
+            mesh.triangles = t;
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// Flat right-triangular prism in XZ (e.g. 3x1x5 Star Destroyer arrowhead wing edge):
+        /// straight flush walls on -X and -Z, flat triangular top/bottom, and a sharp diagonal
+        /// leading edge sloping from rear-outer (x1, z0) to front-inner tip (x0, z1).
+        /// </summary>
+        private static Mesh BuildArrowheadTriangleMesh(Vector3Int dim)
+        {
+            float x0 = -0.5f, x1 = dim.x - 0.5f;
+            float y0 = -0.5f, y1 = dim.y - 0.5f;
+            float z0 = -0.5f, z1 = dim.z - 0.5f;
+
+            Vector3 blb = new(x0, y0, z0);
+            Vector3 brb = new(x1, y0, z0);
+            Vector3 flb = new(x0, y0, z1);
+            Vector3 blt = new(x0, y1, z0);
+            Vector3 brt = new(x1, y1, z0);
+            Vector3 flt = new(x0, y1, z1);
+
+            Vector3[] v =
+            {
+                // Top (+Y) right triangle
+                blt, flt, brt,
+                // Bottom (-Y) right triangle
+                blb, brb, flb,
+                // Inner straight wall (-X)
+                blb, flb, flt, blb, flt, blt,
+                // Rear straight wall (-Z)
+                brb, blb, blt, brb, blt, brt,
+                // Diagonal arrowhead leading edge (+X/+Z)
+                flb, brb, brt, flb, brt, flt
+            };
+
+            float sx = dim.x;
+            float sy = dim.y;
+            float sz = dim.z;
+            float diagLen = Mathf.Max(1f, Mathf.Round(Mathf.Sqrt(sx * sx + sz * sz)));
+
+            Vector2[] uv =
+            {
+                // Top
+                new(0, 0), new(0, sz), new(sx, 0),
+                // Bottom
+                new(0, 0), new(sx, 0), new(0, sz),
+                // Inner -X
+                new(0, 0), new(sz, 0), new(sz, sy), new(0, 0), new(sz, sy), new(0, sy),
+                // Rear -Z
+                new(sx, 0), new(0, 0), new(0, sy), new(sx, 0), new(0, sy), new(sx, sy),
+                // Diagonal leading edge
+                new(0, 0), new(diagLen, 0), new(diagLen, sy), new(0, 0), new(diagLen, sy), new(0, sy)
+            };
+
+            int[] t = new int[v.Length];
+            for (int i = 0; i < v.Length; i++) t[i] = i;
+
+            var mesh = new Mesh { name = $"FallbackArrowTri_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.vertices = v;
+            mesh.uv = uv;
+            mesh.colors32 = CreateWhiteColors(v.Length);
+            mesh.triangles = t;
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// 3D corner-to-corner triangular slope (right tetrahedron, e.g. 1x1x1, 1x2x1, 2x1x2):
+        /// flush corner walls on -X, -Y, -Z with a triangular diagonal ramp facing (+X, +Y, +Z).
+        /// </summary>
+        private static Mesh BuildCornerPyramidMesh(Vector3Int dim)
+        {
+            float x0 = -0.5f, x1 = dim.x - 0.5f;
+            float y0 = -0.5f, y1 = dim.y - 0.5f;
+            float z0 = -0.5f, z1 = dim.z - 0.5f;
+
+            Vector3 origin = new(x0, y0, z0);
+            Vector3 tipX = new(x1, y0, z0);
+            Vector3 tipY = new(x0, y1, z0);
+            Vector3 tipZ = new(x0, y0, z1);
+
+            Vector3[] v =
+            {
+                // Bottom (-Y)
+                origin, tipX, tipZ,
+                // Left (-X)
+                origin, tipZ, tipY,
+                // Back (-Z)
+                origin, tipY, tipX,
+                // 3D Corner-to-Corner Diagonal Slope (+X, +Y, +Z)
+                tipZ, tipX, tipY
+            };
+
+            float sx = dim.x;
+            float sy = dim.y;
+            float sz = dim.z;
+            float diag = Mathf.Max(1f, Mathf.Round(Mathf.Sqrt(sx * sx + sy * sy + sz * sz)));
+
+            Vector2[] uv =
+            {
+                new(0, 0), new(sx, 0), new(0, sz),
+                new(0, 0), new(sz, 0), new(0, sy),
+                new(0, 0), new(0, sy), new(sx, 0),
+                new(0, 0), new(diag, 0), new(diag * 0.5f, diag)
+            };
+
+            int[] t = new int[v.Length];
+            for (int i = 0; i < v.Length; i++) t[i] = i;
+
+            var mesh = new Mesh { name = $"FallbackCornerTri_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.vertices = v;
+            mesh.uv = uv;
+            mesh.colors32 = CreateWhiteColors(v.Length);
+            mesh.triangles = t;
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// 3D inverted corner slope (complement to CornerPyramid, e.g. 2x1x2, 3x1x5):
+        /// full rectangular base (-Y), full vertical walls on -X and -Z, flat triangular top (+Y),
+        /// and a diagonal triangular ramp sloping down from the (+X,-Z) and (-X,+Z) top corners to (+X,-Y,+Z).
+        /// Fits seamlessly into the inner triangular gap between CornerPyramid slopes.
+        /// </summary>
+        private static Mesh BuildInvertedCornerPyramidMesh(Vector3Int dim)
+        {
+            float x0 = -0.5f, x1 = dim.x - 0.5f;
+            float y0 = -0.5f, y1 = dim.y - 0.5f;
+            float z0 = -0.5f, z1 = dim.z - 0.5f;
+
+            Vector3 b00 = new(x0, y0, z0);
+            Vector3 b10 = new(x1, y0, z0);
+            Vector3 b01 = new(x0, y0, z1);
+            Vector3 b11 = new(x1, y0, z1);
+
+            Vector3 t00 = new(x0, y1, z0);
+            Vector3 t10 = new(x1, y1, z0);
+            Vector3 t01 = new(x0, y1, z1);
+
+            Vector3[] v =
+            {
+                // Bottom (-Y) quad
+                b00, b10, b11,
+                b00, b11, b01,
+                // Top (+Y) flat triangle
+                t00, t01, t10,
+                // Back (-Z) full quad
+                b00, t00, t10,
+                b00, t10, b10,
+                // Left (-X) full quad
+                b01, t01, t00,
+                b01, t00, b00,
+                // Right (+X) triangle
+                b10, t10, b11,
+                // Front (+Z) triangle
+                b11, t01, b01,
+                // Diagonal Inner-Corner Slope (+X, +Y, +Z)
+                t10, t01, b11
+            };
+
+            float sx = dim.x;
+            float sy = dim.y;
+            float sz = dim.z;
+            float diag = Mathf.Max(1f, Mathf.Round(Mathf.Sqrt(sx * sx + sy * sy + sz * sz)));
+
+            Vector2[] uv =
+            {
+                // Bottom
+                new(0, 0), new(sx, 0), new(sx, sz),
+                new(0, 0), new(sx, sz), new(0, sz),
+                // Top triangle
+                new(0, 0), new(0, sz), new(sx, 0),
+                // Back (-Z)
+                new(0, 0), new(0, sy), new(sx, sy),
+                new(0, 0), new(sx, sy), new(sx, 0),
+                // Left (-X)
+                new(0, 0), new(0, sy), new(sz, sy),
+                new(0, 0), new(sz, sy), new(sz, 0),
+                // Right (+X) triangle
+                new(0, 0), new(0, sy), new(sz, 0),
+                // Front (+Z) triangle
+                new(sx, 0), new(0, sy), new(0, 0),
+                // Diagonal slope
+                new(diag, diag), new(0, diag), new(diag * 0.5f, 0)
+            };
+
+            int[] t = new int[v.Length];
+            for (int i = 0; i < v.Length; i++) t[i] = i;
+
+            var mesh = new Mesh { name = $"FallbackInvCornerTri_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.vertices = v;
+            mesh.uv = uv;
+            mesh.colors32 = CreateWhiteColors(v.Length);
+            mesh.triangles = t;
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static Color32[] CreateWhiteColors(int count)
+        {
+            var colors = new Color32[count];
+            var white = new Color32(255, 255, 255, 255);
+            for (int i = 0; i < count; i++) colors[i] = white;
+            return colors;
+        }
+
+        // =========================================================================
+        // STAR DESTROYER HOLLOW HEMISPHERE / BELL THRUSTER NOZZLE
+        // =========================================================================
+
+        private static readonly Dictionary<Vector3Int, Mesh> ThrusterLinerCache = new();
+        private static readonly Dictionary<Vector3Int, Mesh> ThrusterCoreCache = new();
+        private static Material _sharedThrusterLinerMat;
+        private static Material _sharedThrusterCoreMat;
+
+        private static void ComputeBellDimensions(
+            Vector3Int dim,
+            out float cx, out float cy,
+            out float zLip, out float zSplit,
+            out float outerR, out float innerR, out float coreR, out float zCore)
+        {
+            cx = (dim.x - 1) * 0.5f;
+            cy = (dim.y - 1) * 0.5f;
+            float minCross = Mathf.Min(dim.x, dim.y);
+            float bellLen = Mathf.Clamp(minCross * 0.62f, 0.54f, dim.z * 0.48f);
+
+            zLip = -0.50f;
+            zSplit = zLip + bellLen;
+            outerR = minCross * 0.485f;
+            innerR = outerR * 0.855f;
+            coreR = outerR * 0.36f;
+            zCore = zSplit - bellLen * 0.08f;
+        }
+
+        /// <summary>
+        /// Builds an armored thruster casing (+Z) seamlessly joined to an open curved Star Destroyer
+        /// hemispherical bell nozzle (-Z exhaust opening) with thick beveled rim and concave interior.
+        /// </summary>
+        private static Mesh BuildThrusterWithBellNozzleMesh(Vector3Int dim, bool directionalAtlas)
+        {
+            ComputeBellDimensions(dim, out float cx, out float cy, out float zLip, out float zSplit, out float outerR, out float innerR, out float coreR, out float zCore);
+
+            float x0 = -0.5f, x1 = dim.x - 0.5f;
+            float y0 = -0.5f, y1 = dim.y - 0.5f;
+            float z1 = dim.z - 0.5f;
+            float zBodyStart = Mathf.Min(zSplit + 0.02f, z1 - 0.1f);
+
+            var verts = new List<Vector3>(512);
+            var uvs = new List<Vector2>(512);
+            var tris = new List<int>(1024);
+
+            // Helper to add an oriented quad with clean UVs
+            void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 uvMin, Vector2 uvMax)
+            {
+                int start = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
+                uvs.Add(new Vector2(uvMin.x, uvMin.y));
+                uvs.Add(new Vector2(uvMax.x, uvMin.y));
+                uvs.Add(new Vector2(uvMax.x, uvMax.y));
+                uvs.Add(new Vector2(uvMin.x, uvMax.y));
+                tris.Add(start); tris.Add(start + 1); tris.Add(start + 2);
+                tris.Add(start); tris.Add(start + 2); tris.Add(start + 3);
+            }
+
+            Vector2 sideMin = directionalAtlas ? new Vector2(0.5f + AtlasPad, AtlasPad) : Vector2.zero;
+            Vector2 sideMax = directionalAtlas ? new Vector2(1f - AtlasPad, 0.5f - AtlasPad) : new Vector2(dim.z, dim.y);
+            Vector2 topMin  = directionalAtlas ? new Vector2(AtlasPad, AtlasPad) : Vector2.zero;
+            Vector2 topMax  = directionalAtlas ? new Vector2(0.5f - AtlasPad, 0.5f - AtlasPad) : new Vector2(dim.x, dim.z);
+            Vector2 frontMin = directionalAtlas ? new Vector2(AtlasPad, 0.5f + AtlasPad) : Vector2.zero;
+            Vector2 frontMax = directionalAtlas ? new Vector2(0.5f - AtlasPad, 1f - AtlasPad) : new Vector2(dim.x, dim.y);
+
+            // 1. Forward Armored Drive Housing (zBodyStart .. z1)
+            // Front (+Z)
+            AddQuad(new(x1, y0, z1), new(x0, y0, z1), new(x0, y1, z1), new(x1, y1, z1), frontMin, frontMax);
+            // Rear bulkhead behind bell (zBodyStart, facing -Z)
+            AddQuad(new(x0, y0, zBodyStart), new(x1, y0, zBodyStart), new(x1, y1, zBodyStart), new(x0, y1, zBodyStart), sideMin, sideMax);
+            // Left (-X)
+            AddQuad(new(x0, y0, z1), new(x0, y0, zBodyStart), new(x0, y1, zBodyStart), new(x0, y1, z1), sideMin, sideMax);
+            // Right (+X)
+            AddQuad(new(x1, y0, zBodyStart), new(x1, y0, z1), new(x1, y1, z1), new(x1, y1, zBodyStart), sideMin, sideMax);
+            // Top (+Y)
+            AddQuad(new(x0, y1, zBodyStart), new(x1, y1, zBodyStart), new(x1, y1, z1), new(x0, y1, z1), topMin, topMax);
+            // Bottom (-Y)
+            AddQuad(new(x0, y0, z1), new(x1, y0, z1), new(x1, y0, zBodyStart), new(x0, y0, zBodyStart), sideMin, sideMax);
+
+            // 2. Revolved Star Destroyer Open Curved Hemisphere Bell Shroud (outer shell -> beveled rim -> concave inner wall)
+            const int segs = 24;
+            var profile = new List<(float r, float z, float v)>(16);
+
+            // Outer curved hemisphere profile (from housing collar at zSplit curving smoothly out to zLip)
+            const int outerSteps = 5;
+            for (int s = 0; s <= outerSteps; s++)
+            {
+                float t = s / (float)outerSteps;
+                // Smooth quarter-ellipse/hemisphere dome flaring out toward the exhaust lip
+                float angle = t * (Mathf.PI * 0.5f);
+                float r = Mathf.Lerp(outerR * 0.72f, outerR, Mathf.Sin(angle));
+                float z = Mathf.Lerp(zSplit + 0.04f, zLip, t);
+                profile.Add((r, z, Mathf.Lerp(0f, 0.45f, t)));
+            }
+
+            // Thick beveled exhaust rim lip
+            profile.Add((outerR * 0.96f, zLip - 0.025f, 0.48f));
+            profile.Add((innerR * 1.03f, zLip - 0.025f, 0.51f));
+            profile.Add((innerR, zLip + 0.015f, 0.54f));
+
+            // Concave inner bell hemisphere curving deep back to the ion core throat
+            const int innerSteps = 4;
+            for (int s = 1; s <= innerSteps; s++)
+            {
+                float t = s / (float)innerSteps;
+                float angle = t * (Mathf.PI * 0.5f);
+                float r = Mathf.Lerp(innerR, coreR * 0.92f, 1f - Mathf.Cos(angle));
+                float z = Mathf.Lerp(zLip + 0.015f, zCore, t);
+                profile.Add((r, z, Mathf.Lerp(0.54f, 1.0f, t)));
+            }
+
+            AppendRevolvedSurface(verts, uvs, tris, profile, segs, cx, cy, sideMin, sideMax);
+
+            var mesh = new Mesh { name = $"ThrusterBell_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.colors32 = CreateWhiteColors(verts.Count);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AppendRevolvedSurface(
+            List<Vector3> verts,
+            List<Vector2> uvs,
+            List<int> tris,
+            List<(float r, float z, float v)> profile,
+            int segs,
+            float cx,
+            float cy,
+            Vector2 uvMin,
+            Vector2 uvMax)
+        {
+            int ringVertCount = segs + 1;
+            int baseVert = verts.Count;
+
+            for (int p = 0; p < profile.Count; p++)
+            {
+                float r = profile[p].r;
+                float z = profile[p].z;
+                float vCoord = Mathf.Lerp(uvMin.y, uvMax.y, profile[p].v);
+
+                for (int i = 0; i <= segs; i++)
+                {
+                    float uFrac = i / (float)segs;
+                    float theta = uFrac * Mathf.PI * 2f;
+                    float x = cx + Mathf.Cos(theta) * r;
+                    float y = cy + Mathf.Sin(theta) * r;
+                    verts.Add(new Vector3(x, y, z));
+                    uvs.Add(new Vector2(Mathf.Lerp(uvMin.x, uvMax.x, uFrac), vCoord));
+                }
+            }
+
+            for (int p = 0; p < profile.Count - 1; p++)
+            {
+                int rowA = baseVert + p * ringVertCount;
+                int rowB = baseVert + (p + 1) * ringVertCount;
+                for (int i = 0; i < segs; i++)
+                {
+                    int a = rowA + i;
+                    int b = rowA + i + 1;
+                    int c = rowB + i + 1;
+                    int d = rowB + i;
+                    // Consistent outward-facing winding along outer bell, rear rim, and concave inner bowl
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(a); tris.Add(d); tris.Add(c);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Attaches the glowing ice-blue inner concave bell liner and bright white-cyan central ion core
+        /// hemisphere inside a thruster's open bell nozzle (shared by Editor and Combat runtime).
+        /// </summary>
+        public static GameObject BuildThrusterGlowVisual(
+            Transform parent,
+            Vector3Int dim,
+            out Renderer linerRenderer,
+            out Renderer coreRenderer)
+        {
+            EnsureThrusterGlowMaterials();
+
+            var glowRoot = new GameObject("ThrusterGlowRoot");
+            glowRoot.transform.SetParent(parent, false);
+
+            var linerGo = new GameObject("ThrusterGlow_Liner");
+            linerGo.transform.SetParent(glowRoot.transform, false);
+            var linerMf = linerGo.AddComponent<MeshFilter>();
+            linerMf.sharedMesh = GetOrCreateThrusterLinerMesh(dim);
+            var linerMr = linerGo.AddComponent<MeshRenderer>();
+            linerMr.sharedMaterial = _sharedThrusterLinerMat;
+            linerMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            linerMr.receiveShadows = false;
+            linerRenderer = linerMr;
+
+            var coreGo = new GameObject("ThrusterGlow_Core");
+            coreGo.transform.SetParent(glowRoot.transform, false);
+            var coreMf = coreGo.AddComponent<MeshFilter>();
+            coreMf.sharedMesh = GetOrCreateThrusterCoreMesh(dim);
+            var coreMr = coreGo.AddComponent<MeshRenderer>();
+            coreMr.sharedMaterial = _sharedThrusterCoreMat;
+            coreMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            coreMr.receiveShadows = false;
+            coreRenderer = coreMr;
+
+            return glowRoot;
+        }
+
+        private static Mesh GetOrCreateThrusterLinerMesh(Vector3Int dim)
+        {
+            if (ThrusterLinerCache.TryGetValue(dim, out Mesh cached) && cached != null)
+                return cached;
+
+            ComputeBellDimensions(dim, out float cx, out float cy, out float zLip, out _, out _, out float innerR, out float coreR, out float zCore);
+
+            var verts = new List<Vector3>(160);
+            var uvs = new List<Vector2>(160);
+            var tris = new List<int>(320);
+
+            const int segs = 22;
+            var profile = new List<(float r, float z, float v)>(6);
+            const int steps = 4;
+            for (int s = 0; s <= steps; s++)
+            {
+                float t = s / (float)steps;
+                float angle = t * (Mathf.PI * 0.5f);
+                // Offset slightly inside the concave metallic bell wall to prevent z-fighting
+                float r = Mathf.Lerp(innerR * 0.965f, coreR * 0.96f, 1f - Mathf.Cos(angle));
+                float z = Mathf.Lerp(zLip + 0.03f, zCore - 0.01f, t);
+                profile.Add((r, z, t));
+            }
+
+            AppendRevolvedSurface(verts, uvs, tris, profile, segs, cx, cy, Vector2.zero, Vector2.one);
+
+            var mesh = new Mesh { name = $"ThrusterGlowLiner_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.colors32 = CreateWhiteColors(verts.Count);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            ThrusterLinerCache[dim] = mesh;
+            return mesh;
+        }
+
+        private static Mesh GetOrCreateThrusterCoreMesh(Vector3Int dim)
+        {
+            if (ThrusterCoreCache.TryGetValue(dim, out Mesh cached) && cached != null)
+                return cached;
+
+            ComputeBellDimensions(dim, out float cx, out float cy, out _, out _, out _, out _, out float coreR, out float zCore);
+
+            var verts = new List<Vector3>(160);
+            var uvs = new List<Vector2>(160);
+            var tris = new List<int>(320);
+
+            const int segs = 20;
+            var profile = new List<(float r, float z, float v)>(6);
+            const int steps = 5;
+            for (int s = 0; s <= steps; s++)
+            {
+                float t = s / (float)steps;
+                float angle = t * (Mathf.PI * 0.5f);
+                float r = coreR * Mathf.Cos(angle);
+                float z = zCore - (coreR * 0.42f) * Mathf.Sin(angle);
+                profile.Add((Mathf.Max(0.002f, r), z, t));
+            }
+
+            AppendRevolvedSurface(verts, uvs, tris, profile, segs, cx, cy, Vector2.zero, Vector2.one);
+
+            var mesh = new Mesh { name = $"ThrusterGlowCore_{dim.x}x{dim.y}x{dim.z}" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.colors32 = CreateWhiteColors(verts.Count);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            ThrusterCoreCache[dim] = mesh;
+            return mesh;
+        }
+
+        private static void EnsureThrusterGlowMaterials()
+        {
+            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            if (_sharedThrusterLinerMat == null)
+            {
+                _sharedThrusterLinerMat = new Material(unlit) { name = "ThrusterIonBellLinerMat" };
+                Color linerCol = new Color(0.42f, 0.80f, 1.0f, 1f);
+                _sharedThrusterLinerMat.SetColor("_BaseColor", linerCol);
+                _sharedThrusterLinerMat.SetColor("_Color", linerCol);
+            }
+
+            if (_sharedThrusterCoreMat == null)
+            {
+                _sharedThrusterCoreMat = new Material(unlit) { name = "ThrusterIonCoreDomeMat" };
+                Color coreCol = new Color(0.92f, 0.98f, 1.0f, 1f);
+                _sharedThrusterCoreMat.SetColor("_BaseColor", coreCol);
+                _sharedThrusterCoreMat.SetColor("_Color", coreCol);
+            }
+        }
+    }
+}
